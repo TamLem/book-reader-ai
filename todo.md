@@ -56,11 +56,11 @@
 
 ## Round 3: Local-File Model
 
-- [ ] Update books schema — remove storageKey/storageUrl, add fileHash column
-- [ ] Remove upload router, storage proxy endpoint, chatStream SSE endpoint, getSignedUrl procedure
-- [ ] Build useFileHandle hook (File System Access API + IndexedDB + fallback)
-- [ ] Rebuild Home page — local file open, one-click re-open, handle expiry state
-- [ ] Update PDFViewer to accept ArrayBuffer instead of URL
-- [ ] Update Reader to load PDF from local file handle / ArrayBuffer
-- [ ] Remove storageProxy.ts and chatStream.ts server files
-- [ ] Push DB migration for schema changes
+- [x] Update books schema — remove storageKey/storageUrl, add fileHash column
+- [x] Remove upload router, storage proxy endpoint, chatStream SSE endpoint, getSignedUrl procedure
+- [x] Build useFileHandle hook (File System Access API + IndexedDB + fallback)
+- [x] Rebuild Home page — local file open, one-click re-open, handle expiry state
+- [x] Update PDFViewer to accept ArrayBuffer instead of URL
+- [x] Update Reader to load PDF from local file handle / ArrayBuffer
+- [x] Remove storageProxy.ts and chatStream.ts server files (chatStream restored with fix)
+- [x] Push DB migration for schema changes

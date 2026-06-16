@@ -12,6 +12,7 @@ import {
   deleteBook,
   deleteHighlight,
   deleteNote,
+  getAiSettings,
   getBookById,
   getBooksByUser,
   getChatHistory,
@@ -21,6 +22,7 @@ import {
   updateBookText,
   updateLastReadPage,
   updateNote,
+  upsertAiSettings,
 } from "./db";
 
 export const appRouter = router({
@@ -293,6 +295,30 @@ ${input.bookContext ? `\n\nFULL BOOK CONTENT:\n${input.bookContext.slice(0, 1200
       .input(z.object({ bookId: z.number() }))
       .mutation(async ({ ctx, input }) => {
         await clearChatHistory(input.bookId, ctx.user.id);
+        return { success: true };
+      }),
+  }),
+
+  // ─── AI Settings ────────────────────────────────────────────────────────────
+  aiSettings: router({
+    get: protectedProcedure.query(async ({ ctx }) => {
+      return getAiSettings(ctx.user.id);
+    }),
+
+    save: protectedProcedure
+      .input(
+        z.object({
+          gatewayUrl: z.string().nullable().optional(),
+          apiKey: z.string().nullable().optional(),
+          model: z.string().nullable().optional(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        await upsertAiSettings(ctx.user.id, {
+          gatewayUrl: input.gatewayUrl ?? null,
+          apiKey: input.apiKey ?? null,
+          model: input.model ?? null,
+        });
         return { success: true };
       }),
   }),

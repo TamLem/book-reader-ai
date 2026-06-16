@@ -1,13 +1,18 @@
 /**
- * SSE streaming chat endpoint — /api/chat/stream
+ * AI Chat streaming endpoint — /api/chat/stream
  *
- * Streams LLM tokens to the client via Server-Sent Events so responses
- * appear token-by-token instead of waiting for the full completion.
+ * Uses the Vercel AI SDK v6 `streamText` with an OpenAI-compatible provider
+ * pointed at the Manus Forge gateway (or a user-configured custom gateway).
+ *
+ * Server sends a plain-text stream (Content-Type: text/plain).
+ * Client uses @ai-sdk/react `useChat` with `streamProtocol: "text"`.
  */
 import type { Express, Request, Response } from "express";
-import { invokeLLM } from "./_core/llm";
+import { createOpenAI } from "@ai-sdk/openai";
+import { streamText, pipeTextStreamToResponse } from "ai";
 import { sdk } from "./_core/sdk";
-import { getChatHistory, saveChatMessage } from "./db";
+import { getChatHistory, saveChatMessage, getAiSettings } from "./db";
+import { ENV } from "./_core/env";
 
 export function registerChatStream(app: Express) {
   app.post("/api/chat/stream", async (req: Request, res: Response) => {
@@ -31,7 +36,18 @@ export function registerChatStream(app: Express) {
       return;
     }
 
-    // ── Build prompt ──────────────────────────────────────────────────────────
+    // ── Resolve AI provider (user config overrides platform default) ──────────
+    const userSettings = await getAiSettings(user.id);
+    const gatewayUrl = userSettings?.gatewayUrl?.trim() || ENV.forgeApiUrl || "https://forge.manus.im";
+    const apiKey = userSettings?.apiKey?.trim() || ENV.forgeApiKey;
+    const model = userSettings?.model?.trim() || "claude-sonnet-4-5";
+
+    const provider = createOpenAI({
+      baseURL: `${gatewayUrl.replace(/\/$/, "")}/v1`,
+      apiKey,
+    });
+
+    // ── Build conversation ────────────────────────────────────────────────────
     const history = await getChatHistory(bookId, user.id, 20);
 
     const systemPrompt = `You are an intelligent reading companion helping a reader understand and explore "${bookTitle}".
@@ -45,84 +61,44 @@ You have access to the book's full content as context. Your role is to:
 Be scholarly, precise, and intellectually engaging. When referencing specific passages, cite the page context when possible.
 ${bookContext ? `\n\nFULL BOOK CONTENT:\n${bookContext.slice(0, 12000)}` : ""}`;
 
-    // Prepend quoted text to the user message content (no separate DB column)
     const userContent = quotedText
       ? `[Quoted passage]: "${quotedText}"\n\n${message}`
       : message;
 
-    const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-      { role: "system", content: systemPrompt },
+    const messages: Array<{ role: "user" | "assistant"; content: string }> = [
       ...history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
       { role: "user", content: userContent },
     ];
 
-    // ── SSE headers ───────────────────────────────────────────────────────────
-    res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders();
-
-    let finished = false;
-    let fullContent = "";
-
-    res.on("close", () => { finished = true; });
-
+    // ── Stream via AI SDK ─────────────────────────────────────────────────────
     try {
-      // invokeLLM with stream:true — falls back gracefully if streaming not supported
-      const llmRes = await (invokeLLM as any)({ messages, stream: true });
-
-      if (llmRes?.body) {
-        // Fetch Response with SSE body — parse line by line
-        const reader = (llmRes.body as ReadableStream<Uint8Array>).getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-
-        while (!finished) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            if (!line.startsWith("data:")) continue;
-            const data = line.slice(5).trim();
-            if (data === "[DONE]") { finished = true; break; }
+      const result = streamText({
+        model: provider(model),
+        system: systemPrompt,
+        messages,
+        onFinish: async ({ text }) => {
+          if (text) {
             try {
-              const parsed = JSON.parse(data);
-              const token: string = parsed?.choices?.[0]?.delta?.content ?? "";
-              if (token) {
-                fullContent += token;
-                if (!finished) res.write(`data: ${JSON.stringify({ token })}\n\n`);
-              }
-            } catch { /* skip malformed lines */ }
+              await saveChatMessage({ userId: user.id, bookId, role: "user", content: message });
+              await saveChatMessage({ userId: user.id, bookId, role: "assistant", content: text });
+            } catch (err) {
+              console.error("[chatStream] Failed to save messages:", err);
+            }
           }
-        }
-      } else {
-        // Non-streaming fallback — emit as single chunk
-        const content = String(llmRes?.choices?.[0]?.message?.content ?? "");
-        fullContent = content;
-        if (!finished) res.write(`data: ${JSON.stringify({ token: content })}\n\n`);
-      }
+        },
+      });
+
+      // Pipe the text stream to the Express response
+      // Client uses streamProtocol: "text" to consume this
+      pipeTextStreamToResponse({
+        response: res,
+        textStream: result.textStream,
+      });
     } catch (err) {
-      console.error("[chatStream] LLM error:", err);
-      if (!finished) res.write(`data: ${JSON.stringify({ error: "LLM error" })}\n\n`);
-    }
-
-    // ── Persist both sides of the conversation ────────────────────────────────
-    if (fullContent) {
-      try {
-        await saveChatMessage({ userId: user.id, bookId, role: "user", content: message });
-        await saveChatMessage({ userId: user.id, bookId, role: "assistant", content: fullContent });
-      } catch (err) {
-        console.error("[chatStream] Failed to save messages:", err);
+      console.error("[chatStream] streamText error:", err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "LLM error" });
       }
-    }
-
-    if (!finished) {
-      res.write("data: [DONE]\n\n");
-      res.end();
     }
   });
 }

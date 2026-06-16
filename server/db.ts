@@ -1,6 +1,6 @@
 import { and, desc, eq, like, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { books, chatMessages, highlights, InsertBook, InsertChatMessage, InsertHighlight, InsertNote, InsertUser, notes, users } from "../drizzle/schema";
+import { aiSettings, books, chatMessages, highlights, InsertBook, InsertChatMessage, InsertHighlight, InsertNote, InsertUser, notes, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -197,4 +197,29 @@ export async function updateLastReadPage(bookId: number, userId: number, page: n
     .update(books)
     .set({ lastReadPage: page })
     .where(and(eq(books.id, bookId), eq(books.userId, userId)));
+}
+
+// ─── AI Settings ─────────────────────────────────────────────────────────────
+
+export async function getAiSettings(userId: number) {
+  const db = await getDb();
+  if (!db) return null;
+  const rows = await db
+    .select()
+    .from(aiSettings)
+    .where(eq(aiSettings.userId, userId))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function upsertAiSettings(
+  userId: number,
+  data: { gatewayUrl?: string | null; apiKey?: string | null; model?: string | null }
+): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db
+    .insert(aiSettings)
+    .values({ userId, ...data })
+    .onDuplicateKeyUpdate({ set: { ...data, updatedAt: new Date() } });
 }

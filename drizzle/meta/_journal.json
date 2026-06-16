@@ -29,6 +29,13 @@
       "when": 1781592583794,
       "tag": "0003_nice_jackpot",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1781607312849,
+      "tag": "0004_real_dexter_bennett",
+      "breakpoints": true
     }
   ]
 }

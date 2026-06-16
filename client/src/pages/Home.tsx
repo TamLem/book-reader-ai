@@ -190,7 +190,9 @@ export default function Home() {
   // ── Pick a new file ─────────────────────────────────────────────────────────
   const handlePickFile = useCallback(async () => {
     try {
-      const { file, handle } = await pickPDFFile();
+      const picked = await pickPDFFile();
+      if (!picked) return;
+      const { file, handle } = picked;
       const fileHash = await computeFileHash(file);
       const existing = (books as BookRecord[]).find((b) => b.fileHash === fileHash);
 
@@ -234,12 +236,14 @@ export default function Home() {
           }
         }
         // Fallback: show file picker
-        const { file, handle } = await pickPDFFile(book.id);
+        const picked = await pickPDFFile(book.id);
+        if (!picked) return;
+        const { file, handle } = picked;
         const objectUrl = URL.createObjectURL(file);
         sessionStorage.setItem(`pdf-url-${book.id}`, objectUrl);
         navigate(`/reader/${book.id}`);
       } catch (err: any) {
-        if (err?.message !== "File picker cancelled") console.error(err);
+        if (err?.name !== "AbortError" && err?.message !== "File picker cancelled") console.error(err);
       } finally {
         setIsOpening(false);
       }

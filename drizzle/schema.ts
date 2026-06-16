@@ -77,3 +77,17 @@ export const chatMessages = mysqlTable("chatMessages", {
 
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type InsertChatMessage = typeof chatMessages.$inferInsert;
+
+// ─── AI Settings ─────────────────────────────────────────────────────────────
+export const aiSettings = mysqlTable("aiSettings", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique(),
+  gatewayUrl: varchar("gatewayUrl", { length: 512 }), // custom OpenAI-compatible base URL
+  apiKey: varchar("apiKey", { length: 512 }),          // custom API key (encrypted at rest via app logic)
+  model: varchar("model", { length: 128 }),             // selected model id
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type AiSettings = typeof aiSettings.$inferSelect;
+export type InsertAiSettings = typeof aiSettings.$inferInsert;
