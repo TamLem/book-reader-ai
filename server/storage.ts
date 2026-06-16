@@ -21,6 +21,14 @@ function normalizeKey(relKey: string): string {
   return relKey.replace(/^\/+/, "");
 }
 
+/** Replace spaces and URL-unsafe chars in a filename so CloudFront signed URLs work. */
+export function sanitizeFilename(filename: string): string {
+  return filename
+    .replace(/[^a-zA-Z0-9._-]/g, "_") // replace unsafe chars with underscore
+    .replace(/_+/g, "_")              // collapse consecutive underscores
+    .replace(/^_+|_+$/g, "");         // trim leading/trailing underscores
+}
+
 function appendHashSuffix(relKey: string): string {
   const hash = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
   const lastDot = relKey.lastIndexOf(".");

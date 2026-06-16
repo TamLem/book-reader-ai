@@ -21,7 +21,7 @@ import {
   updateBookText,
   updateNote,
 } from "./db";
-import { storagePut } from "./storage";
+import { storagePut, sanitizeFilename } from "./storage";
 
 export const appRouter = router({
   system: systemRouter,
@@ -54,7 +54,8 @@ export const appRouter = router({
       )
       .mutation(async ({ ctx, input }) => {
         const buffer = Buffer.from(input.fileBase64, "base64");
-        const key = `books/${ctx.user.id}/${Date.now()}-${input.filename}`;
+        const safeFilename = sanitizeFilename(input.filename);
+        const key = `books/${ctx.user.id}/${Date.now()}-${safeFilename}`;
         const { url } = await storagePut(key, buffer, input.mimeType);
         const book = await createBook({
           userId: ctx.user.id,
@@ -78,6 +79,18 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         await deleteBook(input.bookId, ctx.user.id);
         return { success: true };
+      }),
+
+    // Returns a fresh short-lived presigned URL for the browser to fetch the PDF
+    // directly from CloudFront — no server-side proxy needed, no credentials sent.
+    getSignedUrl: protectedProcedure
+      .input(z.object({ bookId: z.number() }))
+      .query(async ({ ctx, input }) => {
+        const book = await getBookById(input.bookId, ctx.user.id);
+        if (!book) throw new Error("Book not found");
+        const { storageGetSignedUrl } = await import("./storage");
+        const url = await storageGetSignedUrl(book.storageKey);
+        return { url };
       }),
   }),
 

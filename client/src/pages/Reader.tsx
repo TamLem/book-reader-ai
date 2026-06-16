@@ -43,6 +43,14 @@ export default function Reader() {
     { enabled: isAuthenticated && bookId > 0 }
   );
 
+  // Fetch a fresh presigned URL for the PDF — CloudFront presigned URLs are
+  // IP-bound so we get one fresh from the server and pass it directly to PDF.js
+  // without credentials (the URL is self-authenticating via query params).
+  const { data: signedUrlData } = trpc.books.getSignedUrl.useQuery(
+    { bookId },
+    { enabled: isAuthenticated && bookId > 0 && !!book, staleTime: 4 * 60 * 1000 }
+  );
+
   const { data: highlights } = trpc.highlights.list.useQuery(
     { bookId },
     { enabled: isAuthenticated && bookId > 0 }
@@ -212,7 +220,7 @@ export default function Reader() {
           style={{ borderColor: "var(--color-cream-border)" }}
         >
           <PDFViewer
-            pdfUrl={book.storageUrl}
+            pdfUrl={signedUrlData?.url ?? book.storageUrl}
             highlights={highlightData}
             onTextSelect={handleTextSelect}
             onTextExtracted={handleTextExtracted}

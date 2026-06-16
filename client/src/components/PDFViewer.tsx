@@ -33,7 +33,8 @@ interface SelectionInfo {
 }
 
 interface PDFViewerProps {
-  pdfUrl: string;
+  pdfUrl: string;   // /manus-storage/{key} path stored in DB
+  storageKey?: string; // raw key for pdf-proxy endpoint
   highlights: HighlightData[];
   onTextSelect: (selection: SelectionInfo) => void;
   onPageChange?: (page: number, total: number) => void;
@@ -47,7 +48,12 @@ const HIGHLIGHT_COLORS: Record<string, string> = {
   rose:   "rgba(255, 100, 120, 0.35)",
 };
 
-export default function PDFViewer({ pdfUrl, highlights, onTextSelect, onPageChange, onTextExtracted }: PDFViewerProps) {
+export default function PDFViewer({ pdfUrl, storageKey, highlights, onTextSelect, onPageChange, onTextExtracted }: PDFViewerProps) {
+  // Build the actual fetch URL: use /api/pdf-proxy?key= when we have a storageKey
+  // to avoid the CloudFront CORS/credentials conflict. Fall back to pdfUrl directly.
+  const effectivePdfUrl = storageKey
+    ? `/api/pdf-proxy?key=${encodeURIComponent(storageKey)}`
+    : pdfUrl;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
   const highlightLayerRef = useRef<HTMLDivElement>(null);
@@ -69,10 +75,30 @@ export default function PDFViewer({ pdfUrl, highlights, onTextSelect, onPageChan
     setLoading(true);
     setError(null);
 
-    // Do NOT pass withCredentials here — the /manus-storage/ proxy streams bytes
-    // directly from the server (same origin), so no credentials header is needed
-    // and it avoids the CloudFront CORS wildcard-vs-credentials conflict.
-    pdfjsLib.getDocument({ url: pdfUrl }).promise
+    // Fetch the PDF bytes ourselves first, then pass the ArrayBuffer to PDF.js.
+    // This avoids all CORS issues:
+    //  - For presigned CloudFront URLs: fetch without credentials (URL is self-auth)
+    //  - For /manus-storage/ paths: fetch with credentials (same-origin)
+    // By passing data: ArrayBuffer, PDF.js never makes its own network request.
+    const isPresigned = effectivePdfUrl.includes("cloudfront.net") ||
+      effectivePdfUrl.includes("Signature=") ||
+      effectivePdfUrl.includes("X-Amz-Signature");
+
+    (async () => {
+      let pdfData: ArrayBuffer;
+      try {
+        const fetchResp = await fetch(effectivePdfUrl, {
+          credentials: isPresigned ? "omit" : "include",
+        });
+        if (!fetchResp.ok) throw new Error(`HTTP ${fetchResp.status}`);
+        pdfData = await fetchResp.arrayBuffer();
+      } catch (fetchErr: any) {
+        if (!cancelled) setError("Failed to fetch PDF: " + (fetchErr as Error).message);
+        if (!cancelled) setLoading(false);
+        return;
+      }
+
+      pdfjsLib.getDocument({ data: pdfData }).promise
       .then(async (pdf) => {
         if (cancelled) return;
         pdfRef.current = pdf;
@@ -97,9 +123,10 @@ export default function PDFViewer({ pdfUrl, highlights, onTextSelect, onPageChan
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    })(); // end async IIFE
 
     return () => { cancelled = true; };
-  }, [pdfUrl]);
+  }, [effectivePdfUrl]);
 
   // Render page
   const renderPage = useCallback(async (pageNum: number, sc: number) => {
