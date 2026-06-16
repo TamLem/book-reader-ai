@@ -12,28 +12,30 @@ interface AIChatPanelProps {
   onClearQuote?: () => void;
 }
 
+interface StreamMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  quotedText?: string;
+  createdAt: Date;
+  streaming?: boolean;
+}
+
 export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText, onClearQuote }: AIChatPanelProps) {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  // Optimistic streaming messages appended on top of persisted history
+  const [streamingMessages, setStreamingMessages] = useState<StreamMessage[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const utils = trpc.useUtils();
 
   const { data: history, isLoading } = trpc.chat.history.useQuery({ bookId });
 
-  const sendMutation = trpc.chat.send.useMutation({
-    onSuccess: () => {
-      utils.chat.history.invalidate({ bookId });
-      setSending(false);
-    },
-    onError: () => {
-      toast.error("Failed to send message");
-      setSending(false);
-    },
-  });
-
   const clearMutation = trpc.chat.clear.useMutation({
     onSuccess: () => {
+      setStreamingMessages([]);
       utils.chat.history.invalidate({ bookId });
       toast.success("Conversation cleared");
     },
@@ -41,7 +43,7 @@ export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [history, sending]);
+  }, [history, streamingMessages, sending]);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -51,19 +53,113 @@ export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText
     }
   }, [message]);
 
+  // Clear streaming messages when history refreshes (means they've been persisted)
+  useEffect(() => {
+    if (history && history.length > 0 && streamingMessages.length > 0) {
+      setStreamingMessages([]);
+    }
+  }, [history]);
+
   const handleSend = async () => {
     const trimmed = message.trim();
     if (!trimmed || sending) return;
+
+    const userMsgId = `u-${Date.now()}`;
+    const assistantMsgId = `a-${Date.now()}`;
+
+    // Optimistically add user message
+    const userMsg: StreamMessage = {
+      id: userMsgId,
+      role: "user",
+      content: trimmed,
+      quotedText: quotedText || undefined,
+      createdAt: new Date(),
+    };
+
+    // Placeholder for streaming assistant response
+    const assistantMsg: StreamMessage = {
+      id: assistantMsgId,
+      role: "assistant",
+      content: "",
+      createdAt: new Date(),
+      streaming: true,
+    };
+
+    setStreamingMessages((prev) => [...prev, userMsg, assistantMsg]);
     setSending(true);
     setMessage("");
-    await sendMutation.mutateAsync({
-      bookId,
-      message: trimmed,
-      quotedText: quotedText || undefined,
-      bookTitle,
-      bookContext,
-    });
     onClearQuote?.();
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const resp = await fetch("/api/chat/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        signal: controller.signal,
+        body: JSON.stringify({
+          bookId,
+          message: trimmed,
+          quotedText: quotedText || undefined,
+          bookTitle,
+          bookContext,
+        }),
+      });
+
+      if (!resp.ok || !resp.body) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let accumulated = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            const data = line.slice(6).trim();
+            try {
+              const parsed = JSON.parse(data);
+              if (parsed.delta) {
+                accumulated += parsed.delta;
+                setStreamingMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantMsgId ? { ...m, content: accumulated } : m
+                  )
+                );
+              }
+            } catch {
+              // Skip malformed lines
+            }
+          } else if (line.startsWith("event: done")) {
+            // Stream complete — refresh history from server
+            setTimeout(() => {
+              utils.chat.history.invalidate({ bookId });
+              setSending(false);
+            }, 300);
+          } else if (line.startsWith("event: error")) {
+            throw new Error("Stream error from server");
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        toast.error("Failed to send message");
+        // Remove the optimistic messages on failure
+        setStreamingMessages((prev) => prev.filter((m) => m.id !== userMsgId && m.id !== assistantMsgId));
+      }
+      setSending(false);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -72,6 +168,21 @@ export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText
       handleSend();
     }
   };
+
+  // Combine persisted history with in-flight streaming messages
+  // Once history refreshes, streamingMessages will be cleared
+  const allMessages: StreamMessage[] = [
+    ...(history ?? []).map((m) => ({
+      id: String(m.id),
+      role: m.role as "user" | "assistant",
+      content: m.content,
+      quotedText: m.quotedText ?? undefined,
+      createdAt: new Date(m.createdAt),
+    })),
+    ...streamingMessages,
+  ];
+
+  const isEmpty = !isLoading && allMessages.length === 0;
 
   return (
     <div className="flex flex-col h-full" style={{ background: "var(--color-card)" }}>
@@ -84,7 +195,7 @@ export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText
           <Bot size={16} className="text-[var(--color-gold-dark)]" />
           <span className="text-label">AI Assistant</span>
         </div>
-        {history && history.length > 0 && (
+        {allMessages.length > 0 && (
           <button
             onClick={() => clearMutation.mutate({ bookId })}
             className="p-1.5 rounded hover:bg-[var(--color-cream-dark)] transition-colors text-[var(--color-ink-faint)] hover:text-red-500"
@@ -101,7 +212,7 @@ export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText
           <div className="flex justify-center pt-8">
             <div className="w-8 h-0.5 bg-[var(--color-gold)] animate-pulse" />
           </div>
-        ) : !history || history.length === 0 ? (
+        ) : isEmpty ? (
           <div className="flex flex-col items-center justify-center h-full text-center px-4 py-12">
             <Bot size={28} className="text-[var(--color-cream-border)] mb-4" />
             <div className="text-label mb-2">Ask about this book</div>
@@ -109,11 +220,7 @@ export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText
               Select text from the PDF to quote it, or ask any question about the content.
             </p>
             <div className="mt-6 space-y-2 w-full">
-              {[
-                "What is the central argument?",
-                "Explain the key themes",
-                "Summarize the main ideas",
-              ].map((suggestion) => (
+              {["What is the central argument?", "Explain the key themes", "Summarize the main ideas"].map((suggestion) => (
                 <button
                   key={suggestion}
                   onClick={() => setMessage(suggestion)}
@@ -127,7 +234,7 @@ export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText
           </div>
         ) : (
           <>
-            {history.map((msg) => (
+            {allMessages.map((msg) => (
               <div
                 key={msg.id}
                 className={`animate-slide-up ${msg.role === "user" ? "flex justify-end" : "flex justify-start"}`}
@@ -152,30 +259,27 @@ export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText
                   )}
                   {msg.role === "assistant" ? (
                     <div className="text-sm prose-sm" style={{ fontFamily: "var(--font-serif-body)" }}>
-                      <Streamdown>{msg.content}</Streamdown>
+                      {msg.streaming && msg.content === "" ? (
+                        <div className="flex gap-1 items-center py-1">
+                          <div className="w-1.5 h-1.5 rounded-full bg-[var(--color-ink-faint)] animate-bounce" style={{ animationDelay: "0ms" }} />
+                          <div className="w-1.5 h-1.5 rounded-full bg-[var(--color-ink-faint)] animate-bounce" style={{ animationDelay: "150ms" }} />
+                          <div className="w-1.5 h-1.5 rounded-full bg-[var(--color-ink-faint)] animate-bounce" style={{ animationDelay: "300ms" }} />
+                        </div>
+                      ) : (
+                        <Streamdown>{msg.content}</Streamdown>
+                      )}
                     </div>
                   ) : (
                     <p className="text-sm" style={{ fontFamily: "var(--font-sans)", lineHeight: "1.5" }}>{msg.content}</p>
                   )}
                   <div className="mt-1 text-right">
                     <span className="text-xs opacity-40" style={{ fontFamily: "var(--font-sans)" }}>
-                      {new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      {msg.createdAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                     </span>
                   </div>
                 </div>
               </div>
             ))}
-            {sending && (
-              <div className="flex justify-start animate-slide-up">
-                <div className="bg-[var(--color-cream-dark)] rounded-sm px-4 py-3">
-                  <div className="flex gap-1 items-center">
-                    <div className="w-1.5 h-1.5 rounded-full bg-[var(--color-ink-faint)] animate-bounce" style={{ animationDelay: "0ms" }} />
-                    <div className="w-1.5 h-1.5 rounded-full bg-[var(--color-ink-faint)] animate-bounce" style={{ animationDelay: "150ms" }} />
-                    <div className="w-1.5 h-1.5 rounded-full bg-[var(--color-ink-faint)] animate-bounce" style={{ animationDelay: "300ms" }} />
-                  </div>
-                </div>
-              </div>
-            )}
             <div ref={messagesEndRef} />
           </>
         )}
@@ -183,7 +287,6 @@ export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText
 
       {/* Input area */}
       <div className="border-t p-3 space-y-2" style={{ borderColor: "var(--color-cream-border)" }}>
-        {/* Quoted text preview */}
         {quotedText && (
           <div className="chat-quote flex items-start gap-2 animate-slide-up">
             <Quote size={12} className="flex-shrink-0 mt-0.5 text-[var(--color-gold-dark)]" />

@@ -24,6 +24,7 @@ export const books = mysqlTable("books", {
   storageKey: varchar("storageKey", { length: 1024 }).notNull(),
   storageUrl: varchar("storageUrl", { length: 1024 }).notNull(),
   pageCount: int("pageCount").default(0),
+  lastReadPage: int("lastReadPage").default(1), // persisted reading position
   extractedText: text("extractedText"), // full text for AI context
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),

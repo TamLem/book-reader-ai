@@ -39,6 +39,7 @@ interface PDFViewerProps {
   onTextSelect: (selection: SelectionInfo) => void;
   onPageChange?: (page: number, total: number) => void;
   onTextExtracted?: (text: string, pageCount: number) => void;
+  initialPage?: number; // restore last reading position
 }
 
 const HIGHLIGHT_COLORS: Record<string, string> = {
@@ -48,7 +49,7 @@ const HIGHLIGHT_COLORS: Record<string, string> = {
   rose:   "rgba(255, 100, 120, 0.35)",
 };
 
-export default function PDFViewer({ pdfUrl, storageKey, highlights, onTextSelect, onPageChange, onTextExtracted }: PDFViewerProps) {
+export default function PDFViewer({ pdfUrl, storageKey, highlights, onTextSelect, onPageChange, onTextExtracted, initialPage = 1 }: PDFViewerProps) {
   // Build the actual fetch URL: use /api/pdf-proxy?key= when we have a storageKey
   // to avoid the CloudFront CORS/credentials conflict. Fall back to pdfUrl directly.
   const effectivePdfUrl = storageKey
@@ -61,12 +62,12 @@ export default function PDFViewer({ pdfUrl, storageKey, highlights, onTextSelect
   const pdfRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
   const renderTaskRef = useRef<pdfjsLib.RenderTask | null>(null);
 
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useState(initialPage);
   const [totalPages, setTotalPages] = useState(0);
   const [scale, setScale] = useState(1.2);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [pageInput, setPageInput] = useState("1");
+  const [pageInput, setPageInput] = useState(String(initialPage));
   const [viewport, setViewport] = useState<pdfjsLib.PageViewport | null>(null);
 
   // Load PDF

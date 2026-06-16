@@ -46,3 +46,10 @@
 - [x] Verify all loading/empty/error states
 - [x] Final UI polish and responsive check
 - [x] Save checkpoint
+
+## Round 2 Features
+
+- [x] SSE streaming AI responses — stream LLM tokens to chat panel in real-time
+- [x] Reading progress persistence — save last-read page per book to DB
+- [x] Library progress bar — show reading progress % on each book card
+- [x] Markdown notes export — one-click export of all notes for a book as .md file

@@ -187,3 +187,12 @@ export async function clearChatHistory(bookId: number, userId: number) {
   if (!db) return;
   await db.delete(chatMessages).where(and(eq(chatMessages.bookId, bookId), eq(chatMessages.userId, userId)));
 }
+
+export async function updateLastReadPage(bookId: number, userId: number, page: number): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db
+    .update(books)
+    .set({ lastReadPage: page })
+    .where(and(eq(books.id, bookId), eq(books.userId, userId)));
+}

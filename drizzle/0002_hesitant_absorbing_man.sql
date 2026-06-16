@@ -1,0 +1,1 @@
+ALTER TABLE `books` ADD `lastReadPage` int DEFAULT 1;

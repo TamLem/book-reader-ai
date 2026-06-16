@@ -19,6 +19,7 @@ import {
   getNotesByBook,
   saveChatMessage,
   updateBookText,
+  updateLastReadPage,
   updateNote,
 } from "./db";
 import { storagePut, sanitizeFilename } from "./storage";
@@ -81,6 +82,13 @@ export const appRouter = router({
         return { success: true };
       }),
 
+    updateProgress: protectedProcedure
+      .input(z.object({ bookId: z.number(), page: z.number() }))
+      .mutation(async ({ ctx, input }) => {
+        await updateLastReadPage(input.bookId, ctx.user.id, input.page);
+        return { success: true };
+      }),
+
     // Returns a fresh short-lived presigned URL for the browser to fetch the PDF
     // directly from CloudFront — no server-side proxy needed, no credentials sent.
     getSignedUrl: protectedProcedure
@@ -132,6 +140,36 @@ export const appRouter = router({
 
   // ─── Notes ──────────────────────────────────────────────────────────────────
   notes: router({
+    exportMarkdown: protectedProcedure
+      .input(z.object({ bookId: z.number() }))
+      .query(async ({ ctx, input }) => {
+        const book = await getBookById(input.bookId, ctx.user.id);
+        if (!book) throw new Error("Book not found");
+        const notes = await getNotesByBook(input.bookId, ctx.user.id);
+        const lines: string[] = [
+          `# Notes — ${book.title}`,
+          ``,
+          `*Exported ${new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}*`,
+          ``,
+          `---`,
+          ``,
+        ];
+        notes.forEach((note, i) => {
+          lines.push(`## Note ${i + 1}${note.pageNumber ? ` · Page ${note.pageNumber}` : ""}`);
+          if (note.tags) lines.push(`*Tags: ${note.tags}*`);
+          lines.push("");
+          if (note.selectedText) {
+            lines.push(`> ${note.selectedText.replace(/\n/g, "\n> ")}`);
+            lines.push("");
+          }
+          lines.push(note.content);
+          lines.push("");
+          lines.push("---");
+          lines.push("");
+        });
+        return { markdown: lines.join("\n"), title: book.title, count: notes.length };
+      }),
+
     list: protectedProcedure
       .input(z.object({ bookId: z.number(), search: z.string().optional(), tag: z.string().optional() }))
       .query(({ ctx, input }) => getNotesByBook(input.bookId, ctx.user.id, input.search, input.tag)),

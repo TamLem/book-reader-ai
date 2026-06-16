@@ -1,5 +1,5 @@
 import { trpc } from "@/lib/trpc";
-import { Bot, Edit2, FileText, Plus, Search, Sparkles, Tag, Trash2, X } from "lucide-react";
+import { Bot, Download, Edit2, FileText, Plus, Search, Sparkles, Tag, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { Streamdown } from "streamdown";
 import { toast } from "sonner";
@@ -169,6 +169,26 @@ export default function NotesPanel({ bookId, bookTitle, selectedText, selectedPa
     { enabled: !!bookId }
   );
 
+  const { refetch: fetchExport, isFetching: exporting } = trpc.notes.exportMarkdown.useQuery(
+    { bookId },
+    { enabled: false }
+  );
+
+  const handleExport = async () => {
+    const result = await fetchExport();
+    if (!result.data) { toast.error("No notes to export"); return; }
+    const { markdown, title, count } = result.data;
+    if (count === 0) { toast.error("No notes to export"); return; }
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${title.replace(/[^a-z0-9]/gi, "_").toLowerCase()}_notes.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${count} note${count !== 1 ? "s" : ""} as Markdown`);
+  };
+
   // Collect all unique tags from notes for filter chips
   const { data: allNotes } = trpc.notes.list.useQuery({ bookId }, { enabled: !!bookId });
   const allTags = Array.from(
@@ -209,6 +229,17 @@ export default function NotesPanel({ bookId, bookTitle, selectedText, selectedPa
           {notes && <span className="text-xs ml-1 text-[var(--color-ink-faint)]" style={{ fontFamily: "var(--font-sans)" }}>({notes.length})</span>}
         </div>
         <div className="flex items-center gap-2">
+          {notes && notes.length > 0 && (
+            <button
+              onClick={handleExport}
+              disabled={exporting}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-sm border border-[var(--color-cream-border)] text-[var(--color-ink-muted)] hover:border-[var(--color-ink-faint)] hover:text-[var(--color-ink)] transition-all disabled:opacity-40"
+              style={{ fontFamily: "var(--font-sans)" }}
+              title="Export notes as Markdown"
+            >
+              <Download size={11} /> {exporting ? "Exporting…" : "Export .md"}
+            </button>
+          )}
           <button
             onClick={() => setShowForm(!showForm)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-sm border border-[var(--color-ink)] text-[var(--color-ink)] hover:bg-[var(--color-ink)] hover:text-[var(--color-cream)] transition-all"

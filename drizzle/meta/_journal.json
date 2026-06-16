@@ -15,6 +15,13 @@
       "when": 1781588876766,
       "tag": "0001_square_the_santerians",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1781591862700,
+      "tag": "0002_hesitant_absorbing_man",
+      "breakpoints": true
     }
   ]
 }

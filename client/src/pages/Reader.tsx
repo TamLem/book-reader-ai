@@ -6,7 +6,7 @@ import NotesPanel from "@/components/NotesPanel";
 import PDFViewer, { HighlightData } from "@/components/PDFViewer";
 import SelectionToolbar from "@/components/SelectionToolbar";
 import { BookOpen, ChevronDown, ChevronUp, FileText, LogIn, MessageSquare, PanelRight } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { toast } from "sonner";
 
@@ -65,6 +65,16 @@ export default function Reader() {
   });
 
   const updateTextMutation = trpc.books.updateText.useMutation();
+  const updateProgressMutation = trpc.books.updateProgress.useMutation();
+
+  // Debounced progress save — fires 2s after the user stops turning pages
+  const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handlePageChange = useCallback((page: number, _total: number) => {
+    if (progressTimerRef.current) clearTimeout(progressTimerRef.current);
+    progressTimerRef.current = setTimeout(() => {
+      updateProgressMutation.mutate({ bookId, page });
+    }, 2000);
+  }, [bookId, updateProgressMutation]);
 
   const handleTextExtracted = useCallback((text: string, pageCount: number) => {
     setBookContext(text);
@@ -224,6 +234,8 @@ export default function Reader() {
             highlights={highlightData}
             onTextSelect={handleTextSelect}
             onTextExtracted={handleTextExtracted}
+            onPageChange={handlePageChange}
+            initialPage={book.lastReadPage ?? 1}
           />
         </div>
 

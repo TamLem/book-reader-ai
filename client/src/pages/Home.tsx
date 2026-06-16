@@ -222,6 +222,23 @@ export default function Home() {
                     <div className="text-label text-[var(--color-ink-faint)]">
                       {book.pageCount ? `${book.pageCount} pages` : "PDF"}
                     </div>
+                    {/* Reading progress bar */}
+                    {book.pageCount && book.pageCount > 0 && (book.lastReadPage ?? 1) > 1 && (
+                      <div className="mt-3">
+                        <div className="flex justify-between items-center mb-1">
+                          <span className="text-xs" style={{ fontFamily: "var(--font-sans)", color: "var(--color-gold-dark)" }}>Continue reading</span>
+                          <span className="text-xs" style={{ fontFamily: "var(--font-sans)", color: "var(--color-ink-faint)" }}>
+                            p. {book.lastReadPage} / {book.pageCount}
+                          </span>
+                        </div>
+                        <div className="w-full h-0.5 bg-[var(--color-cream-border)] rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[var(--color-gold-dark)] rounded-full transition-all"
+                            style={{ width: `${Math.min(100, Math.round(((book.lastReadPage ?? 1) / book.pageCount) * 100))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
                     <div className="mt-4 pt-4 border-t border-[var(--color-cream-border)]">
                       <span className="text-xs" style={{ fontFamily: "var(--font-sans)", color: "var(--color-ink-faint)" }}>
                         {new Date(book.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
