@@ -176,7 +176,6 @@ export default function AIChatPanel({ bookId, bookTitle, bookContext, quotedText
       id: String(m.id),
       role: m.role as "user" | "assistant",
       content: m.content,
-      quotedText: m.quotedText ?? undefined,
       createdAt: new Date(m.createdAt),
     })),
     ...streamingMessages,

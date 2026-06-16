@@ -33,8 +33,8 @@ interface SelectionInfo {
 }
 
 interface PDFViewerProps {
-  pdfUrl: string;   // /manus-storage/{key} path stored in DB
-  storageKey?: string; // raw key for pdf-proxy endpoint
+  pdfUrl?: string;  // local object URL from sessionStorage
+  storageKey?: string; // unused, kept for compatibility
   highlights: HighlightData[];
   onTextSelect: (selection: SelectionInfo) => void;
   onPageChange?: (page: number, total: number) => void;
@@ -50,11 +50,9 @@ const HIGHLIGHT_COLORS: Record<string, string> = {
 };
 
 export default function PDFViewer({ pdfUrl, storageKey, highlights, onTextSelect, onPageChange, onTextExtracted, initialPage = 1 }: PDFViewerProps) {
-  // Build the actual fetch URL: use /api/pdf-proxy?key= when we have a storageKey
-  // to avoid the CloudFront CORS/credentials conflict. Fall back to pdfUrl directly.
-  const effectivePdfUrl = storageKey
-    ? `/api/pdf-proxy?key=${encodeURIComponent(storageKey)}`
-    : pdfUrl;
+  // Use the local object URL passed from the Home page (stored in sessionStorage).
+  // storageKey is kept for backward compatibility but no longer used.
+  const effectivePdfUrl = pdfUrl;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
   const highlightLayerRef = useRef<HTMLDivElement>(null);
@@ -72,29 +70,26 @@ export default function PDFViewer({ pdfUrl, storageKey, highlights, onTextSelect
 
   // Load PDF
   useEffect(() => {
+    if (!effectivePdfUrl) {
+      setLoading(false);
+      setError("No PDF file loaded. Please open a book from your library.");
+      return;
+    }
+
     let cancelled = false;
     setLoading(true);
     setError(null);
 
-    // Fetch the PDF bytes ourselves first, then pass the ArrayBuffer to PDF.js.
-    // This avoids all CORS issues:
-    //  - For presigned CloudFront URLs: fetch without credentials (URL is self-auth)
-    //  - For /manus-storage/ paths: fetch with credentials (same-origin)
-    // By passing data: ArrayBuffer, PDF.js never makes its own network request.
-    const isPresigned = effectivePdfUrl.includes("cloudfront.net") ||
-      effectivePdfUrl.includes("Signature=") ||
-      effectivePdfUrl.includes("X-Amz-Signature");
-
     (async () => {
       let pdfData: ArrayBuffer;
       try {
-        const fetchResp = await fetch(effectivePdfUrl, {
-          credentials: isPresigned ? "omit" : "include",
-        });
+        // Fetch the local object URL as ArrayBuffer and pass directly to PDF.js.
+        // Object URLs are same-origin blobs — no CORS, no credentials needed.
+        const fetchResp = await fetch(effectivePdfUrl);
         if (!fetchResp.ok) throw new Error(`HTTP ${fetchResp.status}`);
         pdfData = await fetchResp.arrayBuffer();
       } catch (fetchErr: any) {
-        if (!cancelled) setError("Failed to fetch PDF: " + (fetchErr as Error).message);
+        if (!cancelled) setError("Failed to load PDF: " + (fetchErr as Error).message);
         if (!cancelled) setLoading(false);
         return;
       }

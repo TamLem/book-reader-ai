@@ -53,3 +53,14 @@
 - [x] Reading progress persistence — save last-read page per book to DB
 - [x] Library progress bar — show reading progress % on each book card
 - [x] Markdown notes export — one-click export of all notes for a book as .md file
+
+## Round 3: Local-File Model
+
+- [ ] Update books schema — remove storageKey/storageUrl, add fileHash column
+- [ ] Remove upload router, storage proxy endpoint, chatStream SSE endpoint, getSignedUrl procedure
+- [ ] Build useFileHandle hook (File System Access API + IndexedDB + fallback)
+- [ ] Rebuild Home page — local file open, one-click re-open, handle expiry state
+- [ ] Update PDFViewer to accept ArrayBuffer instead of URL
+- [ ] Update Reader to load PDF from local file handle / ArrayBuffer
+- [ ] Remove storageProxy.ts and chatStream.ts server files
+- [ ] Push DB migration for schema changes

@@ -1,260 +1,390 @@
 import { useAuth } from "@/_core/hooks/useAuth";
+import { Button } from "@/components/ui/button";
 import { getLoginUrl } from "@/const";
 import { trpc } from "@/lib/trpc";
-import { BookOpen, LogIn, Plus, Trash2, Upload } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { Book } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { toast } from "sonner";
+import {
+  clearStoredHandle,
+  computeFileHash,
+  hasStoredHandle,
+  pickPDFFile,
+  reopenFile,
+  saveHandle,
+  supportsFileSystemAccess,
+} from "@/hooks/useFileHandle";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+type BookRecord = {
+  id: number;
+  title: string;
+  filename: string;
+  fileHash: string | null;
+  pageCount: number | null;
+  lastReadPage: number | null;
+  createdAt: Date;
+};
+
+type HandleState = "stored" | "none" | "loading";
+
+// ─── BookCard ─────────────────────────────────────────────────────────────────
+
+function BookCard({
+  book,
+  onOpen,
+  onDelete,
+}: {
+  book: BookRecord;
+  onOpen: (book: BookRecord) => void;
+  onDelete: (bookId: number) => void;
+}) {
+  const [handleState, setHandleState] = useState<HandleState>("loading");
+  const progress =
+    book.pageCount && book.lastReadPage && book.pageCount > 0
+      ? Math.round(((book.lastReadPage - 1) / book.pageCount) * 100)
+      : 0;
+
+  useEffect(() => {
+    if (!supportsFileSystemAccess()) {
+      setHandleState("none");
+      return;
+    }
+    hasStoredHandle(book.id).then((has) => setHandleState(has ? "stored" : "none"));
+  }, [book.id]);
+
+  return (
+    <div className="book-card group relative flex flex-col gap-3 p-5 border border-[var(--ink-faint)] bg-[var(--cream)] hover:border-[var(--gold)] transition-colors duration-200 cursor-pointer">
+      {/* Book icon */}
+      <div className="text-[var(--gold)] mb-1">
+        <Book size={20} strokeWidth={1.5} />
+      </div>
+
+      {/* Title */}
+      <h3 className="font-serif text-base font-semibold text-[var(--ink)] leading-snug line-clamp-3">
+        {book.title}
+      </h3>
+
+      {/* Meta */}
+      <p className="text-[10px] tracking-widest uppercase text-[var(--ink-muted)] font-sans">PDF</p>
+
+      {/* Progress bar */}
+      {book.pageCount && book.pageCount > 0 ? (
+        <div className="mt-1">
+          <div className="h-px w-full bg-[var(--ink-faint)] relative">
+            <div
+              className="absolute left-0 top-0 h-px bg-[var(--gold)] transition-all"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          <p className="text-[10px] text-[var(--ink-muted)] mt-1 font-sans">
+            {progress > 0 ? `${progress}% · p.${book.lastReadPage} of ${book.pageCount}` : `${book.pageCount} pages`}
+          </p>
+        </div>
+      ) : (
+        <div className="h-px w-full bg-[var(--ink-faint)]" />
+      )}
+
+      {/* Date */}
+      <p className="text-[10px] text-[var(--ink-muted)] font-sans mt-auto">
+        {new Date(book.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+      </p>
+
+      {/* Actions */}
+      <div className="flex gap-2 mt-1">
+        <Button
+          size="sm"
+          variant="outline"
+          className="flex-1 text-xs border-[var(--ink-faint)] text-[var(--ink)] hover:border-[var(--gold)] hover:text-[var(--gold)]"
+          onClick={() => onOpen(book)}
+        >
+          {handleState === "stored" ? "Continue reading" : "Open file"}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-xs text-[var(--ink-muted)] hover:text-red-500 px-2"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete(book.id);
+          }}
+        >
+          ✕
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Home ─────────────────────────────────────────────────────────────────────
 
 export default function Home() {
-  const { user, isAuthenticated, loading } = useAuth();
+  const { user, loading, isAuthenticated } = useAuth();
   const [, navigate] = useLocation();
-  const [uploading, setUploading] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isOpening, setIsOpening] = useState(false);
+  const dropRef = useRef<HTMLDivElement>(null);
 
-  const { data: books, refetch } = trpc.books.list.useQuery(undefined, {
+  const { data: books = [], refetch } = trpc.books.list.useQuery(undefined, {
     enabled: isAuthenticated,
   });
 
-  const uploadMutation = trpc.books.upload.useMutation({
-    onSuccess: (book) => {
-      if (book) {
-        toast.success("Book uploaded successfully");
-        refetch();
-        navigate(`/reader/${book.id}`);
-      }
-    },
-    onError: () => toast.error("Failed to upload book"),
+  const registerBook = trpc.books.register.useMutation();
+  const deleteBook = trpc.books.delete.useMutation({
+    onSuccess: () => refetch(),
   });
 
-  const deleteMutation = trpc.books.delete.useMutation({
-    onSuccess: () => { toast.success("Book removed"); refetch(); },
-    onError: () => toast.error("Failed to remove book"),
-  });
+  // ── Open a file and navigate to the reader ──────────────────────────────────
+  const openAndNavigate = useCallback(
+    async (file: File, bookId?: number) => {
+      setIsOpening(true);
+      try {
+        // Compute hash for identity matching
+        const fileHash = await computeFileHash(file);
 
-  const handleFile = useCallback(async (file: File) => {
-    if (!file || file.type !== "application/pdf") {
-      toast.error("Please upload a PDF file");
-      return;
-    }
-    if (file.size > 50 * 1024 * 1024) {
-      toast.error("File too large. Maximum 50MB.");
-      return;
-    }
-    setUploading(true);
-    try {
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        const base64 = (e.target?.result as string).split(",")[1];
-        const title = file.name.replace(/\.pdf$/i, "").replace(/[-_]/g, " ");
-        await uploadMutation.mutateAsync({
+        // Check if this file matches an existing book by hash
+        const existing = (books as BookRecord[]).find((b) => b.fileHash === fileHash);
+        if (existing) {
+          // Store the handle for the existing book and navigate
+          if (supportsFileSystemAccess() && bookId === undefined) {
+            // handle already stored by pickPDFFile
+          }
+          // Pass the file via sessionStorage (ArrayBuffer → base64 is too large; use object URL)
+          const objectUrl = URL.createObjectURL(file);
+          sessionStorage.setItem(`pdf-url-${existing.id}`, objectUrl);
+          navigate(`/reader/${existing.id}`);
+          return;
+        }
+
+        // New book — register metadata
+        const title = file.name.replace(/\.pdf$/i, "").replace(/[_-]/g, " ");
+        const book = await registerBook.mutateAsync({
           filename: file.name,
           title,
-          fileBase64: base64,
-          mimeType: "application/pdf",
+          fileHash,
         });
-        setUploading(false);
-      };
-      reader.readAsDataURL(file);
-    } catch {
-      setUploading(false);
+
+        if (book) {
+          const objectUrl = URL.createObjectURL(file);
+          sessionStorage.setItem(`pdf-url-${book.id}`, objectUrl);
+          // If we have a file handle from FSAA, save it now that we know the bookId
+          if (supportsFileSystemAccess() && bookId === undefined) {
+            // Re-pick is handled by pickPDFFile which stores the handle with the bookId
+            // For new books we need to store the handle after registration
+            // The handle was stored with bookId=undefined; re-store with real id
+            // This is handled below in the pickPDFFile flow
+          }
+          navigate(`/reader/${book.id}`);
+          refetch();
+        }
+      } catch (err) {
+        console.error("Failed to open file:", err);
+      } finally {
+        setIsOpening(false);
+      }
+    },
+    [books, registerBook, navigate, refetch]
+  );
+
+  // ── Pick a new file ─────────────────────────────────────────────────────────
+  const handlePickFile = useCallback(async () => {
+    try {
+      const { file, handle } = await pickPDFFile();
+      const fileHash = await computeFileHash(file);
+      const existing = (books as BookRecord[]).find((b) => b.fileHash === fileHash);
+
+      if (existing) {
+        // Re-save handle with the correct bookId (first open stored it without one)
+        if (handle) await saveHandle(existing.id, handle).catch(() => {});
+        const objectUrl = URL.createObjectURL(file);
+        sessionStorage.setItem(`pdf-url-${existing.id}`, objectUrl);
+        navigate(`/reader/${existing.id}`);
+        return;
+      }
+
+      // New book — register metadata then save handle
+      const title = file.name.replace(/\.pdf$/i, "").replace(/[_-]/g, " ");
+      const book = await registerBook.mutateAsync({ filename: file.name, title, fileHash });
+      if (book) {
+        if (handle) await saveHandle(book.id, handle).catch(() => {});
+        const objectUrl = URL.createObjectURL(file);
+        sessionStorage.setItem(`pdf-url-${book.id}`, objectUrl);
+        navigate(`/reader/${book.id}`);
+        refetch();
+      }
+    } catch (err: any) {
+      if (err?.message !== "File picker cancelled") console.error(err);
     }
-  }, [uploadMutation]);
+  }, [books, registerBook, navigate, refetch]);
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleFile(file);
-  }, [handleFile]);
+  // ── Re-open an existing book ────────────────────────────────────────────────
+  const handleOpenBook = useCallback(
+    async (book: BookRecord) => {
+      setIsOpening(true);
+      try {
+        // Try File System Access API re-open first
+        if (supportsFileSystemAccess()) {
+          const file = await reopenFile(book.id);
+          if (file) {
+            const objectUrl = URL.createObjectURL(file);
+            sessionStorage.setItem(`pdf-url-${book.id}`, objectUrl);
+            navigate(`/reader/${book.id}`);
+            return;
+          }
+        }
+        // Fallback: show file picker
+        const { file, handle } = await pickPDFFile(book.id);
+        const objectUrl = URL.createObjectURL(file);
+        sessionStorage.setItem(`pdf-url-${book.id}`, objectUrl);
+        navigate(`/reader/${book.id}`);
+      } catch (err: any) {
+        if (err?.message !== "File picker cancelled") console.error(err);
+      } finally {
+        setIsOpening(false);
+      }
+    },
+    [navigate]
+  );
 
+  // ── Delete a book ───────────────────────────────────────────────────────────
+  const handleDelete = useCallback(
+    async (bookId: number) => {
+      await clearStoredHandle(bookId);
+      deleteBook.mutate({ bookId });
+    },
+    [deleteBook]
+  );
+
+  // ── Drag and drop ───────────────────────────────────────────────────────────
+  const handleDrop = useCallback(
+    async (e: React.DragEvent) => {
+      e.preventDefault();
+      setIsDragging(false);
+      const file = Array.from(e.dataTransfer.files).find((f) => f.type === "application/pdf");
+      if (file) await openAndNavigate(file);
+    },
+    [openAndNavigate]
+  );
+
+  // ── Auth gate ───────────────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ background: "var(--color-cream)" }}>
+      <div className="min-h-screen bg-[var(--cream)] flex items-center justify-center">
+        <div className="w-4 h-4 border border-[var(--gold)] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-[var(--cream)] flex flex-col items-center justify-center gap-8 px-4">
         <div className="text-center">
-          <div className="text-label mb-4">Loading</div>
-          <div className="w-8 h-0.5 bg-[var(--color-gold)] mx-auto animate-pulse" />
+          <div className="flex items-center justify-center gap-2 mb-6">
+            <Book size={20} className="text-[var(--gold)]" strokeWidth={1.5} />
+            <span className="font-serif text-xl tracking-tight text-[var(--ink)]">Folio</span>
+          </div>
+          <h1 className="font-serif text-4xl md:text-5xl text-[var(--ink)] mb-4 leading-tight">
+            Read with intelligence.
+          </h1>
+          <p className="text-[var(--ink-muted)] font-sans text-sm max-w-sm mx-auto leading-relaxed">
+            Open any PDF, highlight passages, chat with an AI that knows your book, and build a structured knowledge base as you read.
+          </p>
         </div>
+        <a href={getLoginUrl()}>
+          <Button className="bg-[var(--ink)] text-[var(--cream)] hover:bg-[var(--ink-muted)] font-sans text-sm px-8 py-2 rounded-none tracking-wide">
+            Sign in to begin
+          </Button>
+        </a>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen" style={{ background: "var(--color-cream)" }}>
+    <div className="min-h-screen bg-[var(--cream)]">
       {/* Header */}
-      <header className="border-b border-[var(--color-cream-border)]">
-        <div className="container py-5 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <BookOpen size={20} className="text-[var(--color-gold-dark)]" />
-            <span className="font-display text-xl font-bold tracking-tight text-[var(--color-ink)]">Folio</span>
-          </div>
-          {isAuthenticated ? (
-            <div className="flex items-center gap-4">
-              <span className="text-label">{user?.name ?? user?.email}</span>
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-sm border border-[var(--color-ink)] text-[var(--color-ink)] hover:bg-[var(--color-ink)] hover:text-[var(--color-cream)] transition-colors"
-                style={{ fontFamily: "var(--font-sans)" }}
-              >
-                <Plus size={14} />
-                Add Book
-              </button>
-            </div>
-          ) : (
-            <a
-              href={getLoginUrl()}
-              className="flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-sm bg-[var(--color-ink)] text-[var(--color-cream)] hover:opacity-90 transition-opacity"
-              style={{ fontFamily: "var(--font-sans)" }}
-            >
-              <LogIn size={14} />
-              Sign In
-            </a>
-          )}
+      <header className="border-b border-[var(--ink-faint)] px-6 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Book size={18} className="text-[var(--gold)]" strokeWidth={1.5} />
+          <span className="font-serif text-lg tracking-tight text-[var(--ink)]">Folio</span>
+        </div>
+        <div className="flex items-center gap-4">
+          <span className="text-xs text-[var(--ink-muted)] font-sans tracking-wide uppercase">
+            {user?.name ?? "Reader"}
+          </span>
         </div>
       </header>
 
-      <main className="container py-16">
-        {!isAuthenticated ? (
-          /* Landing hero */
-          <div className="max-w-3xl">
-            <div className="text-label mb-6">Intelligent Reading</div>
-            <div className="divider-line-gold mb-8" />
-            <h1 className="text-display mb-8 text-[var(--color-ink)]">
-              Read deeper.<br />
-              <span className="italic text-[var(--color-ink-muted)]">Think further.</span>
-            </h1>
-            <p className="text-lg mb-10" style={{ fontFamily: "var(--font-serif-body)", color: "var(--color-ink-muted)", maxWidth: "36rem", lineHeight: "1.8" }}>
-              Folio is your AI-powered reading companion. Upload any PDF, highlight passages, ask questions about the text, and build a structured knowledge base as you read.
-            </p>
-            <div className="flex items-center gap-8 mb-16">
-              <a
-                href={getLoginUrl()}
-                className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--color-ink)] text-[var(--color-cream)] text-sm font-medium rounded-sm hover:opacity-90 transition-opacity"
-                style={{ fontFamily: "var(--font-sans)" }}
-              >
-                <LogIn size={14} />
-                Begin Reading
-              </a>
-              <span className="text-label text-[var(--color-ink-faint)]">Free to use</span>
-            </div>
-            {/* Feature grid */}
-            <div className="grid grid-cols-3 gap-px border border-[var(--color-cream-border)] rounded-sm overflow-hidden">
-              {[
-                { label: "PDF Viewer", desc: "Render any PDF with page navigation and zoom controls" },
-                { label: "AI Chat", desc: "Ask questions about the book with full-text context" },
-                { label: "Smart Notes", desc: "Create AI-organized notes from any highlighted passage" },
-              ].map((f) => (
-                <div key={f.label} className="p-6 bg-[var(--color-card)]">
-                  <div className="text-label mb-3">{f.label}</div>
-                  <p className="text-sm" style={{ fontFamily: "var(--font-serif-body)", color: "var(--color-ink-muted)", lineHeight: "1.6" }}>{f.desc}</p>
-                </div>
-              ))}
-            </div>
+      {/* Main */}
+      <main className="max-w-5xl mx-auto px-6 py-12">
+        {/* Section label */}
+        <div className="mb-2">
+          <p className="text-[10px] tracking-widest uppercase text-[var(--gold)] font-sans">Your Library</p>
+          <div className="h-px w-8 bg-[var(--gold)] mt-1 mb-4" />
+        </div>
+
+        <div className="flex items-end justify-between mb-8">
+          <h1 className="font-serif text-4xl text-[var(--ink)]">Reading List</h1>
+          <span className="text-xs text-[var(--ink-muted)] font-sans tracking-widest uppercase">
+            {books.length} {books.length === 1 ? "book" : "books"}
+          </span>
+        </div>
+
+        {/* Drop zone */}
+        <div
+          ref={dropRef}
+          onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          onClick={handlePickFile}
+          className={`
+            mb-10 border border-dashed transition-all duration-200 cursor-pointer
+            flex flex-col items-center justify-center py-10 gap-3
+            ${isDragging
+              ? "border-[var(--gold)] bg-[var(--gold)]/5"
+              : "border-[var(--ink-faint)] hover:border-[var(--gold)] hover:bg-[var(--gold)]/5"
+            }
+          `}
+        >
+          <div className="text-[var(--ink-faint)]">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          </div>
+          <p className="text-[10px] tracking-widest uppercase text-[var(--ink-muted)] font-sans">
+            {isOpening ? "Opening…" : "Drop a PDF here"}
+          </p>
+          <p className="text-xs text-[var(--ink-faint)] font-sans">or click to browse — max 200MB</p>
+        </div>
+
+        {/* Book grid */}
+        {books.length > 0 ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            {(books as BookRecord[]).map((book) => (
+              <BookCard
+                key={book.id}
+                book={book}
+                onOpen={handleOpenBook}
+                onDelete={handleDelete}
+              />
+            ))}
           </div>
         ) : (
-          /* Library */
-          <div>
-            <div className="flex items-end justify-between mb-10">
-              <div>
-                <div className="text-label mb-3">Your Library</div>
-                <div className="divider-line-gold mb-4" />
-                <h2 className="text-headline text-[var(--color-ink)]">Reading List</h2>
-              </div>
-              <span className="text-label text-[var(--color-ink-faint)]">{books?.length ?? 0} books</span>
-            </div>
-
-            {/* Upload zone */}
-            <div
-              onDrop={handleDrop}
-              onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-              onDragLeave={() => setDragOver(false)}
-              onClick={() => fileInputRef.current?.click()}
-              className={`border-2 border-dashed rounded-sm p-10 text-center cursor-pointer transition-all mb-10 ${
-                dragOver
-                  ? "border-[var(--color-gold)] bg-[var(--color-gold-light)]"
-                  : "border-[var(--color-cream-border)] hover:border-[var(--color-ink-faint)]"
-              }`}
-            >
-              {uploading ? (
-                <div>
-                  <div className="text-label mb-2">Uploading…</div>
-                  <div className="w-16 h-0.5 bg-[var(--color-gold)] mx-auto animate-pulse" />
-                </div>
-              ) : (
-                <div>
-                  <Upload size={24} className="mx-auto mb-3 text-[var(--color-ink-faint)]" />
-                  <div className="text-label mb-1">Drop a PDF here</div>
-                  <p className="text-sm" style={{ fontFamily: "var(--font-sans)", color: "var(--color-ink-faint)" }}>or click to browse — max 50MB</p>
-                </div>
-              )}
-            </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,application/pdf"
-              className="hidden"
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ""; }}
-            />
-
-            {/* Book grid */}
-            {books && books.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {books.map((book) => (
-                  <div
-                    key={book.id}
-                    className="group relative border border-[var(--color-cream-border)] rounded-sm p-6 bg-[var(--color-card)] hover:border-[var(--color-ink-faint)] hover:shadow-md transition-all cursor-pointer animate-fade-in"
-                    onClick={() => navigate(`/reader/${book.id}`)}
-                  >
-                    <div className="flex items-start justify-between mb-4">
-                      <BookOpen size={18} className="text-[var(--color-gold-dark)] mt-0.5 flex-shrink-0" />
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (confirm("Remove this book?")) deleteMutation.mutate({ bookId: book.id });
-                        }}
-                        className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-[var(--color-cream-dark)] transition-all text-[var(--color-ink-faint)] hover:text-red-500"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                    <h3 className="font-display font-bold text-base leading-tight mb-2 text-[var(--color-ink)] line-clamp-2">{book.title}</h3>
-                    <div className="text-label text-[var(--color-ink-faint)]">
-                      {book.pageCount ? `${book.pageCount} pages` : "PDF"}
-                    </div>
-                    {/* Reading progress bar */}
-                    {book.pageCount && book.pageCount > 0 && (book.lastReadPage ?? 1) > 1 && (
-                      <div className="mt-3">
-                        <div className="flex justify-between items-center mb-1">
-                          <span className="text-xs" style={{ fontFamily: "var(--font-sans)", color: "var(--color-gold-dark)" }}>Continue reading</span>
-                          <span className="text-xs" style={{ fontFamily: "var(--font-sans)", color: "var(--color-ink-faint)" }}>
-                            p. {book.lastReadPage} / {book.pageCount}
-                          </span>
-                        </div>
-                        <div className="w-full h-0.5 bg-[var(--color-cream-border)] rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-[var(--color-gold-dark)] rounded-full transition-all"
-                            style={{ width: `${Math.min(100, Math.round(((book.lastReadPage ?? 1) / book.pageCount) * 100))}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                    <div className="mt-4 pt-4 border-t border-[var(--color-cream-border)]">
-                      <span className="text-xs" style={{ fontFamily: "var(--font-sans)", color: "var(--color-ink-faint)" }}>
-                        {new Date(book.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-16">
-                <BookOpen size={32} className="mx-auto mb-4 text-[var(--color-cream-border)]" />
-                <div className="text-label mb-2">No books yet</div>
-                <p className="text-sm" style={{ fontFamily: "var(--font-serif-body)", color: "var(--color-ink-faint)" }}>Upload your first PDF to begin reading</p>
-              </div>
-            )}
+          <div className="text-center py-16">
+            <p className="text-[var(--ink-faint)] font-serif text-lg">Your library is empty.</p>
+            <p className="text-[var(--ink-muted)] font-sans text-xs mt-2 tracking-wide">
+              Open a PDF above to begin reading.
+            </p>
           </div>
+        )}
+
+        {/* FSAA note for Firefox/Safari */}
+        {!supportsFileSystemAccess() && (
+          <p className="mt-8 text-center text-[10px] text-[var(--ink-faint)] font-sans tracking-wide">
+            For one-click re-open, use Chrome or Edge. Firefox and Safari require re-selecting the file each session.
+          </p>
         )}
       </main>
     </div>

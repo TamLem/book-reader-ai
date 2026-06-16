@@ -43,13 +43,11 @@ export default function Reader() {
     { enabled: isAuthenticated && bookId > 0 }
   );
 
-  // Fetch a fresh presigned URL for the PDF — CloudFront presigned URLs are
-  // IP-bound so we get one fresh from the server and pass it directly to PDF.js
-  // without credentials (the URL is self-authenticating via query params).
-  const { data: signedUrlData } = trpc.books.getSignedUrl.useQuery(
-    { bookId },
-    { enabled: isAuthenticated && bookId > 0 && !!book, staleTime: 4 * 60 * 1000 }
-  );
+  // Retrieve the local object URL stored in sessionStorage by the Home page
+  // when the user opened the file. No server fetch needed — the file is local.
+  const localPdfUrl = typeof window !== "undefined"
+    ? sessionStorage.getItem(`pdf-url-${bookId}`) ?? undefined
+    : undefined;
 
   const { data: highlights } = trpc.highlights.list.useQuery(
     { bookId },
@@ -230,7 +228,7 @@ export default function Reader() {
           style={{ borderColor: "var(--color-cream-border)" }}
         >
           <PDFViewer
-            pdfUrl={signedUrlData?.url ?? book.storageUrl}
+            pdfUrl={localPdfUrl}
             highlights={highlightData}
             onTextSelect={handleTextSelect}
             onTextExtracted={handleTextExtracted}

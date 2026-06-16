@@ -52,7 +52,6 @@ function NoteForm({ bookId, bookTitle, selectedText, selectedPage, onDone }: Not
       pageNumber: selectedPage,
       selectedText,
       content: content.trim(),
-      isAiGenerated: false,
       tags,
     });
   };
@@ -336,7 +335,7 @@ export default function NotesPanel({ bookId, bookTitle, selectedText, selectedPa
                 {/* Note meta */}
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-2">
-                    {note.isAiGenerated ? (
+                    {note.tags?.includes("ai-generated") ? (
                       <Bot size={11} className="text-[var(--color-gold-dark)]" />
                     ) : (
                       <Edit2 size={11} className="text-[var(--color-ink-faint)]" />

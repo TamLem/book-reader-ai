@@ -65,8 +65,10 @@ export async function createBook(data: InsertBook) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   await db.insert(books).values(data);
+  // Retrieve the newly inserted row by userId + filename + createdAt ordering
   const result = await db.select().from(books)
-    .where(and(eq(books.userId, data.userId), eq(books.storageKey, data.storageKey)))
+    .where(and(eq(books.userId, data.userId), eq(books.filename, data.filename)))
+    .orderBy(desc(books.createdAt))
     .limit(1);
   return result[0];
 }
