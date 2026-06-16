@@ -15,6 +15,7 @@ export function registerStorageProxy(app: Express) {
     }
 
     try {
+      // Step 1: Get a presigned URL from the Forge API
       const forgeUrl = new URL(
         "v1/storage/presign/get",
         ENV.forgeApiUrl.replace(/\/+$/, "") + "/",
@@ -38,11 +39,51 @@ export function registerStorageProxy(app: Express) {
         return;
       }
 
-      res.set("Cache-Control", "no-store");
-      res.redirect(307, url);
+      // Step 2: Fetch the actual file bytes server-side (no credentials sent to CloudFront)
+      // This avoids the CORS issue where CloudFront returns Access-Control-Allow-Origin: *
+      // which browsers reject when credentials mode is 'include'.
+      const fileResp = await fetch(url);
+
+      if (!fileResp.ok) {
+        console.error(`[StorageProxy] file fetch error: ${fileResp.status}`);
+        res.status(502).send("Failed to fetch file from storage");
+        return;
+      }
+
+      // Forward content-type and content-length if available
+      const contentType = fileResp.headers.get("content-type");
+      const contentLength = fileResp.headers.get("content-length");
+
+      if (contentType) res.set("Content-Type", contentType);
+      if (contentLength) res.set("Content-Length", contentLength);
+
+      // Allow PDF.js and browser to cache the response briefly
+      res.set("Cache-Control", "private, max-age=300");
+      // Explicit CORS header so PDF.js fetch (even with credentials) works
+      res.set("Access-Control-Allow-Origin", req.headers.origin || "*");
+      res.set("Access-Control-Allow-Credentials", "true");
+
+      // Stream the bytes directly to the client — no redirect, no CORS exposure
+      const reader = fileResp.body?.getReader();
+      if (!reader) {
+        res.status(502).send("No response body from storage");
+        return;
+      }
+
+      res.status(200);
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+
+      res.end();
     } catch (err) {
       console.error("[StorageProxy] failed:", err);
-      res.status(502).send("Storage proxy error");
+      if (!res.headersSent) {
+        res.status(502).send("Storage proxy error");
+      }
     }
   });
 }

@@ -69,7 +69,10 @@ export default function PDFViewer({ pdfUrl, highlights, onTextSelect, onPageChan
     setLoading(true);
     setError(null);
 
-    pdfjsLib.getDocument({ url: pdfUrl, withCredentials: true }).promise
+    // Do NOT pass withCredentials here — the /manus-storage/ proxy streams bytes
+    // directly from the server (same origin), so no credentials header is needed
+    // and it avoids the CloudFront CORS wildcard-vs-credentials conflict.
+    pdfjsLib.getDocument({ url: pdfUrl }).promise
       .then(async (pdf) => {
         if (cancelled) return;
         pdfRef.current = pdf;
