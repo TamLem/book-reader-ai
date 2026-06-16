@@ -1,5 +1,5 @@
 import { trpc } from "@/lib/trpc";
-import { Bot, Download, Edit2, FileText, Plus, Search, Sparkles, Tag, Trash2, X } from "lucide-react";
+import { Bot, Download, Edit2, FileText, Link2, MapPin, Plus, Search, Sparkles, Tag, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { Streamdown } from "streamdown";
 import { toast } from "sonner";
@@ -9,7 +9,9 @@ interface NotesPanelProps {
   bookTitle: string;
   selectedText?: string;
   selectedPage?: number;
+  selectedHighlightId?: number;
   onClose?: () => void;
+  onJumpToHighlight?: (highlightId: number, pageNumber: number) => void;
 }
 
 interface NoteFormProps {
@@ -17,10 +19,11 @@ interface NoteFormProps {
   bookTitle: string;
   selectedText?: string;
   selectedPage?: number;
+  selectedHighlightId?: number;
   onDone: () => void;
 }
 
-function NoteForm({ bookId, bookTitle, selectedText, selectedPage, onDone }: NoteFormProps) {
+function NoteForm({ bookId, bookTitle, selectedText, selectedPage, selectedHighlightId, onDone }: NoteFormProps) {
   const [content, setContent] = useState("");
   const [tags, setTags] = useState("");
   const [mode, setMode] = useState<"manual" | "ai">("manual");
@@ -53,6 +56,7 @@ function NoteForm({ bookId, bookTitle, selectedText, selectedPage, onDone }: Not
       selectedText,
       content: content.trim(),
       tags,
+      highlightId: selectedHighlightId,
     });
   };
 
@@ -64,13 +68,24 @@ function NoteForm({ bookId, bookTitle, selectedText, selectedPage, onDone }: Not
       selectedText,
       bookTitle,
       pageNumber: selectedPage,
+      highlightId: selectedHighlightId,
     }, { onSettled: () => setGenerating(false) });
   };
 
   return (
     <div className="p-4 border-b animate-slide-up" style={{ borderColor: "var(--color-cream-border)", background: "var(--color-cream)" }}>
       <div className="flex items-center justify-between mb-3">
-        <div className="text-label">New Note</div>
+        <div className="flex items-center gap-2">
+          <div className="text-label">New Note</div>
+          {selectedHighlightId && (
+            <span
+              className="flex items-center gap-1 px-1.5 py-0.5 text-xs rounded-sm"
+              style={{ fontFamily: "var(--font-sans)", background: "var(--color-gold-light)", color: "var(--color-gold-dark)" }}
+            >
+              <Link2 size={9} /> linked to highlight
+            </span>
+          )}
+        </div>
         <button onClick={onDone} className="p-1 rounded hover:bg-[var(--color-cream-dark)] transition-colors">
           <X size={14} className="text-[var(--color-ink-faint)]" />
         </button>
@@ -155,7 +170,15 @@ function NoteForm({ bookId, bookTitle, selectedText, selectedPage, onDone }: Not
   );
 }
 
-export default function NotesPanel({ bookId, bookTitle, selectedText, selectedPage, onClose }: NotesPanelProps) {
+export default function NotesPanel({
+  bookId,
+  bookTitle,
+  selectedText,
+  selectedPage,
+  selectedHighlightId,
+  onClose,
+  onJumpToHighlight,
+}: NotesPanelProps) {
   const [search, setSearch] = useState("");
   const [activeTag, setActiveTag] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -215,6 +238,10 @@ export default function NotesPanel({ bookId, bookTitle, selectedText, selectedPa
     onError: () => toast.error("Failed to delete note"),
   });
 
+  // Load highlights for page-jump context
+  const { data: highlights } = trpc.highlights.list.useQuery({ bookId }, { enabled: !!bookId });
+  const highlightMap = new Map((highlights ?? []).map((h) => [h.id, h]));
+
   return (
     <div className="flex flex-col h-full" style={{ background: "var(--color-card)" }}>
       {/* Header */}
@@ -261,6 +288,7 @@ export default function NotesPanel({ bookId, bookTitle, selectedText, selectedPa
           bookTitle={bookTitle}
           selectedText={selectedText}
           selectedPage={selectedPage}
+          selectedHighlightId={selectedHighlightId}
           onDone={() => setShowForm(false)}
         />
       )}
@@ -330,95 +358,114 @@ export default function NotesPanel({ bookId, bookTitle, selectedText, selectedPa
           </div>
         ) : (
           <div className="divide-y" style={{ borderColor: "var(--color-cream-border)" }}>
-            {notes.map((note) => (
-              <div key={note.id} className="p-4 hover:bg-[var(--color-cream-dark)] transition-colors group animate-fade-in">
-                {/* Note meta */}
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    {note.tags?.includes("ai-generated") ? (
-                      <Bot size={11} className="text-[var(--color-gold-dark)]" />
-                    ) : (
-                      <Edit2 size={11} className="text-[var(--color-ink-faint)]" />
-                    )}
-                    {note.pageNumber && (
-                      <span className="text-label text-[var(--color-ink-faint)]">p. {note.pageNumber}</span>
-                    )}
-                    {note.tags && note.tags !== "ai-generated" && (
-                      <div className="flex gap-1">
-                        {note.tags.split(",").filter(Boolean).slice(0, 2).map((tag) => (
-                          <span
-                            key={tag}
-                            className="px-1.5 py-0.5 text-xs rounded-sm"
-                            style={{ fontFamily: "var(--font-sans)", background: "var(--color-gold-light)", color: "var(--color-gold-dark)" }}
-                          >
-                            {tag.trim()}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button
-                      onClick={() => { setEditingId(note.id); setEditContent(note.content); }}
-                      className="p-1 rounded hover:bg-[var(--color-cream-border)] transition-colors"
-                    >
-                      <Edit2 size={11} className="text-[var(--color-ink-faint)]" />
-                    </button>
-                    <button
-                      onClick={() => { if (confirm("Delete this note?")) deleteMutation.mutate({ noteId: note.id }); }}
-                      className="p-1 rounded hover:bg-[var(--color-cream-border)] transition-colors"
-                    >
-                      <Trash2 size={11} className="text-red-400" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Original passage */}
-                {note.selectedText && (
-                  <div className="chat-quote mb-2 text-xs line-clamp-2">{note.selectedText}</div>
-                )}
-
-                {/* Note content */}
-                {editingId === note.id ? (
-                  <div className="space-y-2">
-                    <textarea
-                      value={editContent}
-                      onChange={(e) => setEditContent(e.target.value)}
-                      rows={5}
-                      className="w-full resize-none bg-white border border-[var(--color-cream-border)] rounded-sm px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-[var(--color-gold)]"
-                      style={{ fontFamily: "var(--font-serif-body)", color: "var(--color-ink)", lineHeight: "1.6" }}
-                    />
-                    <div className="flex gap-2">
+            {notes.map((note) => {
+              const linkedHighlight = note.highlightId ? highlightMap.get(note.highlightId) : null;
+              return (
+                <div key={note.id} className="p-4 hover:bg-[var(--color-cream-dark)] transition-colors group animate-fade-in">
+                  {/* Note meta */}
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {note.tags?.includes("ai-generated") ? (
+                        <Bot size={11} className="text-[var(--color-gold-dark)]" />
+                      ) : (
+                        <Edit2 size={11} className="text-[var(--color-ink-faint)]" />
+                      )}
+                      {note.pageNumber && (
+                        <span className="text-label text-[var(--color-ink-faint)]">p. {note.pageNumber}</span>
+                      )}
+                      {/* Highlight link badge */}
+                      {linkedHighlight && onJumpToHighlight && (
+                        <button
+                          onClick={() => onJumpToHighlight(linkedHighlight.id, linkedHighlight.pageNumber)}
+                          className="flex items-center gap-1 px-1.5 py-0.5 text-xs rounded-sm transition-all hover:opacity-80"
+                          style={{
+                            fontFamily: "var(--font-sans)",
+                            background: "var(--color-gold-light)",
+                            color: "var(--color-gold-dark)",
+                          }}
+                          title={`Jump to highlight on page ${linkedHighlight.pageNumber}`}
+                        >
+                          <MapPin size={9} />
+                          p. {linkedHighlight.pageNumber}
+                        </button>
+                      )}
+                      {note.tags && note.tags !== "ai-generated" && (
+                        <div className="flex gap-1">
+                          {note.tags.split(",").filter(Boolean).filter(t => t.trim() !== "ai-generated").slice(0, 2).map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-1.5 py-0.5 text-xs rounded-sm"
+                              style={{ fontFamily: "var(--font-sans)", background: "var(--color-gold-light)", color: "var(--color-gold-dark)" }}
+                            >
+                              {tag.trim()}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                       <button
-                        onClick={() => updateMutation.mutate({ noteId: note.id, content: editContent })}
-                        disabled={updateMutation.isPending}
-                        className="flex-1 py-1 text-xs bg-[var(--color-ink)] text-[var(--color-cream)] rounded-sm hover:opacity-90 disabled:opacity-40"
-                        style={{ fontFamily: "var(--font-sans)" }}
+                        onClick={() => { setEditingId(note.id); setEditContent(note.content); }}
+                        className="p-1 rounded hover:bg-[var(--color-cream-border)] transition-colors"
                       >
-                        {updateMutation.isPending ? "Saving…" : "Save"}
+                        <Edit2 size={11} className="text-[var(--color-ink-faint)]" />
                       </button>
                       <button
-                        onClick={() => setEditingId(null)}
-                        className="flex-1 py-1 text-xs border border-[var(--color-cream-border)] rounded-sm hover:bg-[var(--color-cream-dark)]"
-                        style={{ fontFamily: "var(--font-sans)" }}
+                        onClick={() => { if (confirm("Delete this note?")) deleteMutation.mutate({ noteId: note.id }); }}
+                        className="p-1 rounded hover:bg-[var(--color-cream-border)] transition-colors"
                       >
-                        Cancel
+                        <Trash2 size={11} className="text-red-400" />
                       </button>
                     </div>
                   </div>
-                ) : (
-                  <div className="text-xs" style={{ fontFamily: "var(--font-serif-body)", color: "var(--color-ink)", lineHeight: "1.65" }}>
-                    <Streamdown>{note.content.length > 400 ? note.content.slice(0, 400) + "…" : note.content}</Streamdown>
-                  </div>
-                )}
 
-                <div className="mt-2">
-                  <span className="text-xs" style={{ fontFamily: "var(--font-sans)", color: "var(--color-ink-faint)" }}>
-                    {new Date(note.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                  </span>
+                  {/* Original passage */}
+                  {note.selectedText && (
+                    <div className="chat-quote mb-2 text-xs line-clamp-2">{note.selectedText}</div>
+                  )}
+
+                  {/* Note content */}
+                  {editingId === note.id ? (
+                    <div className="space-y-2">
+                      <textarea
+                        value={editContent}
+                        onChange={(e) => setEditContent(e.target.value)}
+                        rows={5}
+                        className="w-full resize-none bg-white border border-[var(--color-cream-border)] rounded-sm px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-[var(--color-gold)]"
+                        style={{ fontFamily: "var(--font-serif-body)", color: "var(--color-ink)", lineHeight: "1.6" }}
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => updateMutation.mutate({ noteId: note.id, content: editContent })}
+                          disabled={updateMutation.isPending}
+                          className="flex-1 py-1 text-xs bg-[var(--color-ink)] text-[var(--color-cream)] rounded-sm hover:opacity-90 disabled:opacity-40"
+                          style={{ fontFamily: "var(--font-sans)" }}
+                        >
+                          {updateMutation.isPending ? "Saving…" : "Save"}
+                        </button>
+                        <button
+                          onClick={() => setEditingId(null)}
+                          className="flex-1 py-1 text-xs border border-[var(--color-cream-border)] rounded-sm hover:bg-[var(--color-cream-dark)]"
+                          style={{ fontFamily: "var(--font-sans)" }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-xs" style={{ fontFamily: "var(--font-serif-body)", color: "var(--color-ink)", lineHeight: "1.65" }}>
+                      <Streamdown>{note.content.length > 400 ? note.content.slice(0, 400) + "…" : note.content}</Streamdown>
+                    </div>
+                  )}
+
+                  <div className="mt-2">
+                    <span className="text-xs" style={{ fontFamily: "var(--font-sans)", color: "var(--color-ink-faint)" }}>
+                      {new Date(note.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

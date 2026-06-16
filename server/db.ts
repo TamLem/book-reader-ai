@@ -94,6 +94,12 @@ export async function updateBookText(bookId: number, extractedText: string, page
   await db.update(books).set({ extractedText, pageCount }).where(eq(books.id, bookId));
 }
 
+export async function updateBookCover(bookId: number, coverDataUrl: string) {
+  const db = await getDb();
+  if (!db) return;
+  await db.update(books).set({ coverDataUrl }).where(eq(books.id, bookId));
+}
+
 export async function deleteBook(bookId: number, userId: number) {
   const db = await getDb();
   if (!db) return;

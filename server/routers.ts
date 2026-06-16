@@ -19,6 +19,7 @@ import {
   getHighlightsByBook,
   getNotesByBook,
   saveChatMessage,
+  updateBookCover,
   updateBookText,
   updateLastReadPage,
   updateNote,
@@ -69,6 +70,13 @@ export const appRouter = router({
       .input(z.object({ bookId: z.number(), extractedText: z.string(), pageCount: z.number() }))
       .mutation(async ({ ctx, input }) => {
         await updateBookText(input.bookId, input.extractedText, input.pageCount);
+        return { success: true };
+      }),
+
+    updateCover: protectedProcedure
+      .input(z.object({ bookId: z.number(), coverDataUrl: z.string() }))
+      .mutation(async ({ ctx, input }) => {
+        await updateBookCover(input.bookId, input.coverDataUrl);
         return { success: true };
       }),
 
@@ -167,6 +175,7 @@ export const appRouter = router({
           selectedText: z.string().optional(),
           content: z.string(),
           tags: z.string().optional(),
+          highlightId: z.number().optional(),
         })
       )
       .mutation(async ({ ctx, input }) => {
@@ -177,6 +186,7 @@ export const appRouter = router({
           selectedText: input.selectedText,
           content: input.content,
           tags: input.tags ?? "",
+          highlightId: input.highlightId,
         });
         return note;
       }),
@@ -188,6 +198,7 @@ export const appRouter = router({
           selectedText: z.string(),
           bookTitle: z.string(),
           pageNumber: z.number().optional(),
+          highlightId: z.number().optional(),
         })
       )
       .mutation(async ({ ctx, input }) => {
@@ -217,6 +228,7 @@ Keep the tone scholarly but accessible. Do not simply transcribe the text.`,
           selectedText: input.selectedText,
           content,
           tags: "ai-generated",
+          highlightId: input.highlightId,
         });
         return note;
       }),

@@ -27,6 +27,7 @@ export const books = mysqlTable("books", {
   pageCount: int("pageCount").default(0),
   lastReadPage: int("lastReadPage").default(1),
   extractedText: text("extractedText"), // full text for AI context (extracted client-side, sent once)
+  coverDataUrl: text("coverDataUrl"),   // base64 JPEG thumbnail of page 1 (generated client-side)
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -58,6 +59,7 @@ export const notes = mysqlTable("notes", {
   selectedText: text("selectedText"), // original passage the note is linked to
   content: text("content").notNull(),
   tags: varchar("tags", { length: 512 }), // comma-separated
+  highlightId: int("highlightId"),        // optional link to a specific highlight
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });

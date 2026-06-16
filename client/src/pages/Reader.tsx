@@ -16,6 +16,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileText,
+  FolderOpen,
   LogIn,
   MessageSquare,
   PanelRight,
@@ -24,6 +25,12 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { toast } from "sonner";
+import {
+  pickPDFFile,
+  reopenFile,
+  supportsFileSystemAccess,
+  saveHandle,
+} from "@/hooks/useFileHandle";
 
 type BottomPanel = "notes" | "none";
 type RightPanel = "chat" | "none";
@@ -50,6 +57,13 @@ export default function Reader() {
   const [bookContext, setBookContext] = useState("");
   const [noteSelectedText, setNoteSelectedText] = useState<string>("");
   const [noteSelectedPage, setNoteSelectedPage] = useState<number | undefined>();
+  const [noteHighlightId, setNoteHighlightId] = useState<number | undefined>();
+  const [localPdfUrl, setLocalPdfUrl] = useState<string | undefined>(() => {
+    if (typeof window === "undefined") return undefined;
+    const bookIdNum = parseInt(new URL(window.location.href).pathname.split("/").pop() ?? "0");
+    return sessionStorage.getItem(`pdf-url-${bookIdNum}`) ?? undefined;
+  });
+  const [reopening, setReopening] = useState(false);
 
   const utils = trpc.useUtils();
 
@@ -57,12 +71,6 @@ export default function Reader() {
     { bookId },
     { enabled: isAuthenticated && bookId > 0 }
   );
-
-  // Local PDF URL stored in sessionStorage by Home page when file was opened
-  const localPdfUrl =
-    typeof window !== "undefined"
-      ? (sessionStorage.getItem(`pdf-url-${bookId}`) ?? undefined)
-      : undefined;
 
   const { data: highlights } = trpc.highlights.list.useQuery(
     { bookId },
@@ -79,6 +87,7 @@ export default function Reader() {
 
   const updateTextMutation = trpc.books.updateText.useMutation();
   const updateProgressMutation = trpc.books.updateProgress.useMutation();
+  const updateCoverMutation = trpc.books.updateCover.useMutation();
 
   // Debounced progress save — fires 2s after page change
   const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -100,6 +109,15 @@ export default function Reader() {
       }
     },
     [book, bookId, updateTextMutation]
+  );
+
+  const handleCoverGenerated = useCallback(
+    (dataUrl: string) => {
+      if (book && !book.coverDataUrl) {
+        updateCoverMutation.mutate({ bookId, coverDataUrl: dataUrl });
+      }
+    },
+    [book, bookId, updateCoverMutation]
   );
 
   const handleTextSelect = useCallback((sel: SelectionState) => {
@@ -134,10 +152,50 @@ export default function Reader() {
     if (!selection) return;
     setNoteSelectedText(selection.text);
     setNoteSelectedPage(selection.pageNumber);
+    setNoteHighlightId(undefined);
     setBottomPanel("notes");
     setSelection(null);
     window.getSelection()?.removeAllRanges();
   }, [selection]);
+
+  // Jump to a specific page (for highlight-to-note linking)
+  const handleJumpToHighlight = useCallback((highlightId: number, pageNumber: number) => {
+    const el = document.getElementById(`pdf-page-${pageNumber}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth" });
+    }
+  }, []);
+
+  // Re-open file when navigating directly to /reader/:id without sessionStorage URL
+  const handleReopenFile = useCallback(async () => {
+    setReopening(true);
+    try {
+      if (supportsFileSystemAccess()) {
+        const file = await reopenFile(bookId);
+        if (file) {
+          const objectUrl = URL.createObjectURL(file);
+          sessionStorage.setItem(`pdf-url-${bookId}`, objectUrl);
+          setLocalPdfUrl(objectUrl);
+          return;
+        }
+      }
+      // Fallback: show file picker
+      const picked = await pickPDFFile(bookId);
+      if (!picked) return;
+      const { file, handle } = picked;
+      if (handle) await saveHandle(bookId, handle, file.name).catch(() => {});
+      const objectUrl = URL.createObjectURL(file);
+      sessionStorage.setItem(`pdf-url-${bookId}`, objectUrl);
+      setLocalPdfUrl(objectUrl);
+    } catch (err: any) {
+      if (err?.name !== "AbortError" && err?.message !== "File picker cancelled") {
+        toast.error("Could not open file");
+        console.error(err);
+      }
+    } finally {
+      setReopening(false);
+    }
+  }, [bookId]);
 
   const effectiveContext = bookContext || book?.extractedText || "";
 
@@ -305,87 +363,122 @@ export default function Reader() {
         </div>
       )}
 
-      {/* ── Main content area ─────────────────────────────────────────────────── */}
-      <div className="flex flex-1 min-h-0">
-        {rightPanel === "chat" ? (
-          <ResizablePanelGroup direction="horizontal" className="flex-1 min-h-0">
-            {/* PDF Viewer panel */}
-            <ResizablePanel defaultSize={65} minSize={35}>
-              <PDFViewer
-                pdfUrl={localPdfUrl}
-                highlights={highlightData}
-                onTextSelect={handleTextSelect}
-                onTextExtracted={handleTextExtracted}
-                onPageChange={handlePageChange}
-                initialPage={book.lastReadPage ?? 1}
-              />
-            </ResizablePanel>
+      {/* ── No local file — re-open prompt ────────────────────────────────────── */}
+      {!localPdfUrl ? (
+        <div className="flex-1 flex flex-col items-center justify-center gap-6 px-6">
+          <div className="text-center max-w-sm">
+            <BookOpen size={32} className="text-[var(--color-gold)] mx-auto mb-4" strokeWidth={1.5} />
+            <h2 className="font-display text-xl text-[var(--color-ink)] mb-2">{book.title}</h2>
+            <p className="text-sm text-[var(--color-ink-muted)] font-sans leading-relaxed">
+              The PDF file needs to be opened from your local disk. Your reading progress and notes are saved.
+            </p>
+          </div>
+          <button
+            onClick={handleReopenFile}
+            disabled={reopening}
+            className="flex items-center gap-2 px-6 py-3 bg-[var(--color-ink)] text-[var(--color-cream)] text-sm rounded-sm hover:opacity-90 disabled:opacity-50 transition-all"
+            style={{ fontFamily: "var(--font-sans)" }}
+          >
+            <FolderOpen size={15} />
+            {reopening ? "Opening…" : supportsFileSystemAccess() ? "Re-open file" : "Browse for file"}
+          </button>
+          <button
+            onClick={() => navigate("/")}
+            className="text-xs text-[var(--color-ink-faint)] hover:text-[var(--color-ink-muted)] transition-colors"
+            style={{ fontFamily: "var(--font-sans)" }}
+          >
+            ← Back to library
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* ── Main content area ─────────────────────────────────────────────── */}
+          <div className="flex flex-1 min-h-0">
+            {rightPanel === "chat" ? (
+              <ResizablePanelGroup direction="horizontal" className="flex-1 min-h-0">
+                {/* PDF Viewer panel */}
+                <ResizablePanel defaultSize={65} minSize={35}>
+                  <PDFViewer
+                    pdfUrl={localPdfUrl}
+                    highlights={highlightData}
+                    onTextSelect={handleTextSelect}
+                    onTextExtracted={handleTextExtracted}
+                    onPageChange={handlePageChange}
+                    onCoverGenerated={handleCoverGenerated}
+                    initialPage={book.lastReadPage ?? 1}
+                  />
+                </ResizablePanel>
 
-            <ResizableHandle withHandle />
+                <ResizableHandle withHandle />
 
-            {/* AI Chat panel */}
-            <ResizablePanel defaultSize={35} minSize={20} maxSize={55}>
-              <div
-                className="h-full border-l"
-                style={{ borderColor: "var(--color-cream-border)" }}
-              >
-                <AIChatPanel
-                  bookId={bookId}
-                  bookTitle={book.title}
-                  bookContext={effectiveContext}
-                  quotedText={quotedText || undefined}
-                  onClearQuote={() => setQuotedText("")}
+                {/* AI Chat panel */}
+                <ResizablePanel defaultSize={35} minSize={20} maxSize={55}>
+                  <div
+                    className="h-full border-l"
+                    style={{ borderColor: "var(--color-cream-border)" }}
+                  >
+                    <AIChatPanel
+                      bookId={bookId}
+                      bookTitle={book.title}
+                      bookContext={effectiveContext}
+                      quotedText={quotedText || undefined}
+                      onClearQuote={() => setQuotedText("")}
+                    />
+                  </div>
+                </ResizablePanel>
+              </ResizablePanelGroup>
+            ) : (
+              /* No chat panel — full-width PDF */
+              <div className="flex-1 min-w-0">
+                <PDFViewer
+                  pdfUrl={localPdfUrl}
+                  highlights={highlightData}
+                  onTextSelect={handleTextSelect}
+                  onTextExtracted={handleTextExtracted}
+                  onPageChange={handlePageChange}
+                  onCoverGenerated={handleCoverGenerated}
+                  initialPage={book.lastReadPage ?? 1}
                 />
               </div>
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        ) : (
-          /* No chat panel — full-width PDF */
-          <div className="flex-1 min-w-0">
-            <PDFViewer
-              pdfUrl={localPdfUrl}
-              highlights={highlightData}
-              onTextSelect={handleTextSelect}
-              onTextExtracted={handleTextExtracted}
-              onPageChange={handlePageChange}
-              initialPage={book.lastReadPage ?? 1}
-            />
+            )}
           </div>
-        )}
-      </div>
 
-      {/* ── Bottom panel: Notes ───────────────────────────────────────────────── */}
-      {bottomPanel === "notes" && (
-        <div
-          className="flex-shrink-0 border-t animate-slide-up"
-          style={{ height: "340px", borderColor: "var(--color-cream-border)" }}
-        >
-          <NotesPanel
-            bookId={bookId}
-            bookTitle={book.title}
-            selectedText={noteSelectedText || undefined}
-            selectedPage={noteSelectedPage}
-            onClose={() => {
-              setBottomPanel("none");
-            }}
-          />
-        </div>
-      )}
+          {/* ── Bottom panel: Notes ─────────────────────────────────────────────── */}
+          {bottomPanel === "notes" && (
+            <div
+              className="flex-shrink-0 border-t animate-slide-up"
+              style={{ height: "340px", borderColor: "var(--color-cream-border)" }}
+            >
+              <NotesPanel
+                bookId={bookId}
+                bookTitle={book.title}
+                selectedText={noteSelectedText || undefined}
+                selectedPage={noteSelectedPage}
+                selectedHighlightId={noteHighlightId}
+                onClose={() => {
+                  setBottomPanel("none");
+                }}
+                onJumpToHighlight={handleJumpToHighlight}
+              />
+            </div>
+          )}
 
-      {/* ── Selection toolbar ─────────────────────────────────────────────────── */}
-      {selection && (
-        <SelectionToolbar
-          x={selection.clientX}
-          y={selection.clientY}
-          text={selection.text}
-          onHighlight={handleHighlight}
-          onAskAI={handleAskAI}
-          onCreateNote={handleCreateNote}
-          onDismiss={() => {
-            setSelection(null);
-            window.getSelection()?.removeAllRanges();
-          }}
-        />
+          {/* ── Selection toolbar ─────────────────────────────────────────────── */}
+          {selection && (
+            <SelectionToolbar
+              x={selection.clientX}
+              y={selection.clientY}
+              text={selection.text}
+              onHighlight={handleHighlight}
+              onAskAI={handleAskAI}
+              onCreateNote={handleCreateNote}
+              onDismiss={() => {
+                setSelection(null);
+                window.getSelection()?.removeAllRanges();
+              }}
+            />
+          )}
+        </>
       )}
     </div>
   );

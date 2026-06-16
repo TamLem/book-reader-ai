@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
+import { TextLayer } from "pdfjs-dist";
 import { Minus, Plus, AlignJustify } from "lucide-react";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -45,6 +46,7 @@ interface PDFViewerProps {
   onTextSelect: (selection: SelectionInfo) => void;
   onPageChange?: (page: number, total: number) => void;
   onTextExtracted?: (text: string, pageCount: number) => void;
+  onCoverGenerated?: (dataUrl: string) => void;
   initialPage?: number;
   storageKey?: string; // kept for compat, unused
 }
@@ -72,7 +74,7 @@ function PDFPage({ pdf, pageNumber, scale, highlights, onVisible, onTextSelect }
   const textLayerRef = useRef<HTMLDivElement>(null);
   const highlightLayerRef = useRef<HTMLDivElement>(null);
   const renderTaskRef = useRef<pdfjsLib.RenderTask | null>(null);
-  const textLayerInstanceRef = useRef<any>(null);
+  const textLayerInstanceRef = useRef<TextLayer | null>(null);
   const [rendered, setRendered] = useState(false);
   const [viewport, setViewport] = useState<pdfjsLib.PageViewport | null>(null);
 
@@ -113,7 +115,8 @@ function PDFPage({ pdf, pageNumber, scale, highlights, onVisible, onTextSelect }
         renderTaskRef.current = null;
       }
 
-      const task = page.render({ canvasContext: ctx, viewport: vp, canvas });
+      // Note: 'canvas' property was removed from RenderParameters in pdfjs-dist v4
+      const task = page.render({ canvasContext: ctx, viewport: vp });
       renderTaskRef.current = task;
 
       try {
@@ -126,7 +129,7 @@ function PDFPage({ pdf, pageNumber, scale, highlights, onVisible, onTextSelect }
       if (cancelled) return;
       renderTaskRef.current = null;
 
-      // Text layer — use official pdfjs-dist TextLayer class
+      // Text layer — use official pdfjs-dist TextLayer class (v3+)
       const textLayerEl = textLayerRef.current;
       if (textLayerEl) {
         // Clean up previous instance
@@ -142,8 +145,7 @@ function PDFPage({ pdf, pageNumber, scale, highlights, onVisible, onTextSelect }
           const textContent = await page.getTextContent();
           if (cancelled) return;
 
-          // Use the TextLayer class from pdfjs-dist (v3+)
-          const textLayer = new (pdfjsLib as any).TextLayer({
+          const textLayer = new TextLayer({
             textContentSource: textContent,
             container: textLayerEl,
             viewport: vp,
@@ -302,6 +304,7 @@ export default function PDFViewer({
   onTextSelect,
   onPageChange,
   onTextExtracted,
+  onCoverGenerated,
   initialPage = 1,
 }: PDFViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -313,6 +316,7 @@ export default function PDFViewer({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const didScrollRef = useRef(false);
+  const coverGeneratedRef = useRef(false);
 
   // Load PDF
   useEffect(() => {
@@ -327,6 +331,7 @@ export default function PDFViewer({
     setError(null);
     setPdf(null);
     didScrollRef.current = false;
+    coverGeneratedRef.current = false;
 
     (async () => {
       try {
@@ -342,6 +347,26 @@ export default function PDFViewer({
         setTotalPages(doc.numPages);
         setPdf(doc);
         setLoading(false);
+
+        // Generate cover thumbnail from page 1 at low scale
+        if (onCoverGenerated && !coverGeneratedRef.current) {
+          try {
+            const page1 = await doc.getPage(1);
+            const vp = page1.getViewport({ scale: 0.3 });
+            const offscreen = document.createElement("canvas");
+            offscreen.width = vp.width;
+            offscreen.height = vp.height;
+            const ctx = offscreen.getContext("2d");
+            if (ctx) {
+              await page1.render({ canvasContext: ctx, viewport: vp }).promise;
+              const dataUrl = offscreen.toDataURL("image/jpeg", 0.7);
+              coverGeneratedRef.current = true;
+              onCoverGenerated(dataUrl);
+            }
+          } catch (coverErr) {
+            console.warn("Cover generation failed:", coverErr);
+          }
+        }
 
         // Extract text for AI context
         if (onTextExtracted) {

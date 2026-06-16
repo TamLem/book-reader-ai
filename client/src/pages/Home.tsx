@@ -24,6 +24,7 @@ type BookRecord = {
   fileHash: string | null;
   pageCount: number | null;
   lastReadPage: number | null;
+  coverDataUrl: string | null;
   createdAt: Date;
 };
 
@@ -56,10 +57,20 @@ function BookCard({
 
   return (
     <div className="book-card group relative flex flex-col gap-3 p-5 border border-[var(--ink-faint)] bg-[var(--cream)] hover:border-[var(--gold)] transition-colors duration-200 cursor-pointer">
-      {/* Book icon */}
-      <div className="text-[var(--gold)] mb-1">
-        <Book size={20} strokeWidth={1.5} />
-      </div>
+      {/* Cover thumbnail or fallback icon */}
+      {book.coverDataUrl ? (
+        <div className="w-full aspect-[3/4] overflow-hidden rounded-sm mb-1 bg-[var(--color-cream-dark)]">
+          <img
+            src={book.coverDataUrl}
+            alt={`Cover of ${book.title}`}
+            className="w-full h-full object-cover"
+          />
+        </div>
+      ) : (
+        <div className="text-[var(--gold)] mb-1">
+          <Book size={20} strokeWidth={1.5} />
+        </div>
+      )}
 
       {/* Title */}
       <h3 className="font-serif text-base font-semibold text-[var(--ink)] leading-snug line-clamp-3">

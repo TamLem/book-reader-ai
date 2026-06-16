@@ -64,3 +64,18 @@
 - [x] Update Reader to load PDF from local file handle / ArrayBuffer
 - [x] Remove storageProxy.ts and chatStream.ts server files (chatStream restored with fix)
 - [x] Push DB migration for schema changes
+
+## Round 4: Bug Fixes & Features
+
+- [x] Fix PDF loading — remove invalid `canvas` property from pdfjs-dist v4 RenderParameters
+- [x] Fix PDFViewer — use TextLayer class from pdfjs-dist v4 (official API)
+- [x] Add re-open prompt in Reader.tsx when no local PDF URL (direct link / refresh)
+- [x] Add `coverDataUrl` column to books schema + DB migration
+- [x] Generate cover thumbnail from page 1 (low-scale canvas render, JPEG base64)
+- [x] Store cover in DB via new `books.updateCover` tRPC procedure
+- [x] Display cover thumbnail on library book cards (fallback to icon if no cover)
+- [x] Add `highlightId` column to notes schema + DB migration
+- [x] Wire `highlightId` through notes.create and notes.generateAI procedures
+- [x] Show "linked to highlight" badge in NoteForm when highlightId is set
+- [x] Show jump-to-highlight button (MapPin) on notes that have a linked highlight
+- [x] Pass `onJumpToHighlight` from Reader to NotesPanel to scroll PDF to highlight page
