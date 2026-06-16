@@ -3,175 +3,222 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* ─── Editorial Design Tokens ─────────────────────────────────────────────── */
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
+  /* Cream / parchment base */
+  --color-cream:         oklch(97.5% 0.012 85);
+  --color-cream-dark:    oklch(94% 0.018 80);
+  --color-cream-border:  oklch(88% 0.022 75);
+
+  /* Ink / type */
+  --color-ink:           oklch(14% 0.010 50);
+  --color-ink-muted:     oklch(38% 0.012 50);
+  --color-ink-faint:     oklch(62% 0.010 50);
+
+  /* Gold accent */
+  --color-gold:          oklch(72% 0.110 75);
+  --color-gold-light:    oklch(88% 0.065 80);
+  --color-gold-dark:     oklch(55% 0.095 65);
+
+  /* Highlight colors */
+  --color-hl-yellow:     oklch(92% 0.140 95);
+  --color-hl-blue:       oklch(88% 0.090 240);
+  --color-hl-green:      oklch(88% 0.090 155);
+  --color-hl-rose:       oklch(88% 0.090 10);
+
+  /* Semantic mappings */
+  --color-background:    var(--color-cream);
+  --color-foreground:    var(--color-ink);
+  --color-card:          oklch(99% 0.008 85);
+  --color-card-foreground: var(--color-ink);
+  --color-border:        var(--color-cream-border);
+  --color-muted:         var(--color-cream-dark);
+  --color-muted-foreground: var(--color-ink-faint);
+  --color-accent:        var(--color-gold-light);
+  --color-accent-foreground: var(--color-ink);
+  --color-primary:       var(--color-ink);
+  --color-primary-foreground: var(--color-cream);
+  --color-secondary:     var(--color-cream-dark);
+  --color-secondary-foreground: var(--color-ink);
+  --color-destructive:   oklch(55% 0.18 25);
+  --color-ring:          var(--color-gold);
+
+  /* Typography */
+  --font-serif-display:  "Playfair Display", Georgia, serif;
+  --font-serif-body:     "EB Garamond", Georgia, serif;
+  --font-sans:           "DM Sans", system-ui, sans-serif;
+
+  /* Radius */
+  --radius-sm:  2px;
+  --radius:     4px;
+  --radius-md:  6px;
+  --radius-lg:  8px;
+  --radius-xl:  12px;
+
+  /* Shadows */
+  --shadow-sm:  0 1px 3px oklch(14% 0.010 50 / 0.08);
+  --shadow:     0 2px 8px oklch(14% 0.010 50 / 0.10);
+  --shadow-md:  0 4px 16px oklch(14% 0.010 50 / 0.12);
+  --shadow-lg:  0 8px 32px oklch(14% 0.010 50 / 0.14);
 }
 
-:root {
-  --primary: var(--color-blue-700);
-  --primary-foreground: var(--color-blue-50);
-  --sidebar-primary: var(--color-blue-600);
-  --sidebar-primary-foreground: var(--color-blue-50);
-  --chart-1: var(--color-blue-300);
-  --chart-2: var(--color-blue-500);
-  --chart-3: var(--color-blue-600);
-  --chart-4: var(--color-blue-700);
-  --chart-5: var(--color-blue-800);
-  --radius: 0.65rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.235 0.015 65);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.235 0.015 65);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.235 0.015 65);
-  --secondary: oklch(0.98 0.001 286.375);
-  --secondary-foreground: oklch(0.4 0.015 65);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.141 0.005 285.823);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.623 0.214 259.815);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.235 0.015 65);
-  --sidebar-accent: oklch(0.967 0.001 286.375);
-  --sidebar-accent-foreground: oklch(0.141 0.005 285.823);
-  --sidebar-border: oklch(0.92 0.004 286.32);
-  --sidebar-ring: oklch(0.623 0.214 259.815);
-}
-
-.dark {
-  --primary: var(--color-blue-700);
-  --primary-foreground: var(--color-blue-50);
-  --sidebar-primary: var(--color-blue-500);
-  --sidebar-primary-foreground: var(--color-blue-50);
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.85 0.005 65);
-  --card: oklch(0.21 0.006 285.885);
-  --card-foreground: oklch(0.85 0.005 65);
-  --popover: oklch(0.21 0.006 285.885);
-  --popover-foreground: oklch(0.85 0.005 65);
-  --secondary: oklch(0.24 0.006 286.033);
-  --secondary-foreground: oklch(0.7 0.005 65);
-  --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067);
-  --accent: oklch(0.274 0.006 286.033);
-  --accent-foreground:  oklch(0.92 0.005 65);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.488 0.243 264.376);
-  --chart-1: var(--color-blue-300);
-  --chart-2: var(--color-blue-500);
-  --chart-3: var(--color-blue-600);
-  --chart-4: var(--color-blue-700);
-  --chart-5: var(--color-blue-800);
-  --sidebar: oklch(0.21 0.006 285.885);
-  --sidebar-foreground: oklch(0.85 0.005 65);
-  --sidebar-accent: oklch(0.274 0.006 286.033);
-  --sidebar-accent-foreground:  oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.488 0.243 264.376);
-}
-
+/* ─── Base Layer ──────────────────────────────────────────────────────────── */
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
+
   body {
-    @apply bg-background text-foreground;
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
   }
-  button:not(:disabled),
-  [role="button"]:not([aria-disabled="true"]),
-  [type="button"]:not(:disabled),
-  [type="submit"]:not(:disabled),
-  [type="reset"]:not(:disabled),
-  a[href],
-  select:not(:disabled),
-  input[type="checkbox"]:not(:disabled),
-  input[type="radio"]:not(:disabled) {
-    @apply cursor-pointer;
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--color-cream-border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--color-ink-faint); }
+
+  /* Selection */
+  ::selection {
+    background: var(--color-hl-yellow);
+    color: var(--color-ink);
+  }
+
+  /* Typography scale */
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-serif-display);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    color: var(--color-ink);
+  }
+
+  p, li {
+    font-family: var(--font-serif-body);
+    font-size: 1rem;
+    line-height: 1.7;
+  }
+
+  a { color: inherit; text-decoration: none; }
+
+  hr {
+    border: none;
+    border-top: 1px solid var(--color-cream-border);
   }
 }
 
-@layer components {
-  /**
-   * Custom container utility that centers content and adds responsive padding.
-   *
-   * This overrides Tailwind's default container behavior to:
-   * - Auto-center content (mx-auto)
-   * - Add responsive horizontal padding
-   * - Set max-width for large screens
-   *
-   * Usage: <div className="container">...</div>
-   *
-   * For custom widths, use max-w-* utilities directly:
-   * <div className="max-w-6xl mx-auto px-4">...</div>
-   */
-  .container {
-    width: 100%;
-    margin-left: auto;
-    margin-right: auto;
-    padding-left: 1rem; /* 16px - mobile padding */
-    padding-right: 1rem;
-  }
+/* ─── Container ───────────────────────────────────────────────────────────── */
+.container {
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 1.5rem;
+  padding-right: 1.5rem;
+}
 
-  .flex {
-    min-height: 0;
-    min-width: 0;
-  }
+/* ─── Flex defaults ───────────────────────────────────────────────────────── */
+.flex { min-width: 0; min-height: 0; }
 
-  @media (min-width: 640px) {
-    .container {
-      padding-left: 1.5rem; /* 24px - tablet padding */
-      padding-right: 1.5rem;
-    }
-  }
+/* ─── Editorial Utility Classes ───────────────────────────────────────────── */
+.font-display    { font-family: var(--font-serif-display); }
+.font-serif      { font-family: var(--font-serif-body); }
+.font-sans-ui    { font-family: var(--font-sans); }
 
-  @media (min-width: 1024px) {
-    .container {
-      padding-left: 2rem; /* 32px - desktop padding */
-      padding-right: 2rem;
-      max-width: 1280px; /* Standard content width */
-    }
+.text-display {
+  font-family: var(--font-serif-display);
+  font-size: clamp(2.5rem, 5vw, 4.5rem);
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.text-headline {
+  font-family: var(--font-serif-display);
+  font-size: clamp(1.5rem, 3vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.text-label {
+  font-family: var(--font-sans);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
+.divider-line {
+  width: 100%;
+  height: 1px;
+  background: var(--color-cream-border);
+}
+
+.divider-line-gold {
+  width: 2.5rem;
+  height: 2px;
+  background: var(--color-gold);
+}
+
+/* ─── Button base overrides ───────────────────────────────────────────────── */
+button {
+  transition: all 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+button:active { transform: scale(0.97); }
+
+/* ─── Highlight overlay colors ───────────────────────────────────────────── */
+.highlight-yellow { background: var(--color-hl-yellow); }
+.highlight-blue   { background: var(--color-hl-blue); }
+.highlight-green  { background: var(--color-hl-green); }
+.highlight-rose   { background: var(--color-hl-rose); }
+
+/* ─── Chat quote block ────────────────────────────────────────────────────── */
+.chat-quote {
+  border-left: 3px solid var(--color-gold);
+  background: var(--color-cream-dark);
+  padding: 0.5rem 0.75rem;
+  font-family: var(--font-serif-body);
+  font-style: italic;
+  font-size: 0.875rem;
+  color: var(--color-ink-muted);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+/* ─── PDF viewer canvas wrapper ───────────────────────────────────────────── */
+.pdf-page-wrapper {
+  position: relative;
+  display: inline-block;
+  box-shadow: var(--shadow-md);
+  background: white;
+}
+
+.pdf-page-wrapper canvas {
+  display: block;
+}
+
+/* ─── Animations ──────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  .animate-fade-in {
+    animation: fadeIn 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  .animate-slide-up {
+    animation: slideUp 250ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: scale(0.98); }
+    to   { opacity: 1; transform: scale(1); }
+  }
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
   }
 }
